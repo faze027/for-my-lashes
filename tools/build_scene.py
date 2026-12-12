@@ -12,6 +12,12 @@ import sys
 HERE = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 UBT = os.path.abspath(sys.argv[1] if len(sys.argv) > 1 else os.path.join(HERE, "..", "ubt-faculty"))
 subprocess.run([sys.executable, "viewer.py", "--game", os.path.join(HERE, "index.html")], cwd=UBT, check=True)
+# the joke "are you human?" gate (game/captcha.js) goes in first, so it shows before the building loads
+_ix = os.path.join(HERE, "index.html")
+_h = open(_ix, encoding="utf-8").read()
+if "game/captcha.js" not in _h:
+    _h = _h.replace('<div id="fmlboot">', '<script src="game/captcha.js"></script><div id="fmlboot">', 1)
+    open(_ix, "w", encoding="utf-8").write(_h)
 os.makedirs(os.path.join(HERE, "assets"), exist_ok=True)
 for f in glob.glob(os.path.join(UBT, "out", "assets", "*.*")):
     shutil.copy(f, os.path.join(HERE, "assets"))
