@@ -13,6 +13,7 @@ Everything in this game is free to use. Nothing was bought.
 | Music and sound effects | synthesised live in the browser (`game/audio.js`), no audio files | this repo |
 | 3D engine | [three.js](https://threejs.org) r187, copied into `vendor/three/` (with its LICENSE) by `tools/vendor_three.py` | MIT |
 | Face tracking (Lash Studio) | [MediaPipe Tasks Vision](https://github.com/google-ai-edge/mediapipe) 0.10.17 in `vendor/mediapipe/`, plus the Face Landmarker model loaded from Google storage; runs on-device | Apache 2.0 |
-| Fonts | Playfair Display, Inter (Google Fonts) | SIL Open Font Licence |
+| Game logo (`assets/logo.webp`) | artwork supplied by Fayez Ismail for this game | this repo |
+| Fonts | Metal Mania (buttons), Playfair Display, Inter (Google Fonts) | SIL Open Font Licence |
 
 The €20 note is a simplified drawing, not a reproduction of the real banknote.

@@ -26,17 +26,17 @@ export function openStudio(onClose) {
 #studio canvas{max-width:100%;max-height:100%;border-radius:18px;box-shadow:0 20px 80px rgba(255,60,150,.25)}
 #studio .msg{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:30px;font-size:17px;color:#f0dbe6;line-height:1.6}
 #studio .side{width:330px;padding:22px 22px 18px;background:rgba(24,12,20,.96);border-left:1px solid rgba(255,120,180,.2);overflow:auto}
-#studio h2{margin:0;font:900 italic 34px 'Playfair Display',Georgia,serif;color:#ffd0e4}#studio .sub{color:#c9b3c0;font-size:13px;margin:4px 0 14px}
+#studio h2{margin:0;font:400 36px 'Metal Mania',Impact,sans-serif;letter-spacing:.04em;color:#ff4f8e;text-shadow:0 2px 0 #3a000c}#studio .sub{color:#c9b3c0;font-size:13px;margin:4px 0 14px}
 #studio label{display:block;margin:14px 0 4px;font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:#ffb3d3}
 #studio label span{float:right;color:#fff;letter-spacing:0}
 #studio input[type=range]{width:100%;accent-color:#ff4f9a}
 #studio .lsw{display:flex;flex-wrap:wrap;gap:7px}
 #studio .lsw button{width:34px;height:34px;flex:none;border-radius:50%;border:2px solid rgba(255,255,255,.15);cursor:pointer;padding:0}
 #studio .lsw button.on{border-color:#fff;transform:scale(1.12);box-shadow:0 0 12px rgba(255,255,255,.5)}
-#studio .tg{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}#studio .tg button{flex:1;border:1px solid rgba(255,255,255,.2);background:transparent;color:#fff;border-radius:10px;padding:8px;cursor:pointer;font:600 12.5px Inter}
-#studio .tg button.on{background:#ff4f9a;border-color:#ff4f9a;color:#14040b}
-#studio .act{display:flex;gap:8px;margin-top:18px}#studio .act button{flex:1;border:0;border-radius:999px;padding:12px;font:800 13px Inter;letter-spacing:.1em;text-transform:uppercase;cursor:pointer}
-#studio .snap{background:linear-gradient(180deg,#ff8fc0,#ff3d8f);color:#14040b}#studio .done{background:rgba(255,255,255,.12);color:#fff}
+#studio .tg{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}#studio .tg .gtog{flex:1;margin:0;padding:8px 6px 9px;font-size:14px}
+#studio .tg .gtog.on{color:#fff}#studio .tg .gtog.on::before{background:var(--grime),linear-gradient(180deg,#f0559a 0%,#c3164f 48%,#7a0620 100%)}
+#studio .act{display:flex;gap:12px;margin-top:20px;align-items:center}#studio .act button{flex:1;margin:0}
+#studio .act .btnp{padding:11px 14px 13px;font-size:19px}#studio .act .gtog{padding:11px 14px 12px;font-size:17px}   /* same torn-metal buttons as the game */
 #studio .priv{margin-top:14px;font-size:11px;color:#9d8a96;line-height:1.5}
 </style>
 <div class="stage"><canvas></canvas><div class="msg">Starting your camera…<br><small>Your browser will ask for permission. Everything stays on your device.</small></div></div>
@@ -46,8 +46,8 @@ export function openStudio(onClose) {
   <label>Thickness <span id="tv"></span></label><input type="range" id="thick" min="0.4" max="3" step="0.05" value="1">
   <label>Fullness <span id="fv"></span></label><input type="range" id="full" min="0.4" max="2.5" step="0.05" value="1">
   <label>Colour <span id="colv">Black</span></label><div class="lsw"></div>
-  <div class="tg"><button id="bot" class="on">Bottom lashes</button><button id="lin" class="on">Liner</button><button id="gli">Glitter</button></div>
-  <div class="act"><button class="snap">Take photo</button><button class="done">Done</button></div>
+  <div class="tg"><button id="bot" class="gtog on">Bottom lashes</button><button id="lin" class="gtog on">Liner</button><button id="gli" class="gtog">Glitter</button></div>
+  <div class="act"><button class="snap btnp">Take photo</button><button class="done gtog">Done</button></div>
   <div class="priv">Face tracking runs in your browser (MediaPipe). Your camera image is never uploaded. Photos are saved only to your computer.</div></div>`;
   document.body.appendChild(root);
   const $ = s => root.querySelector(s), cv = $('canvas'), g = cv.getContext('2d'), msg = $('.msg');

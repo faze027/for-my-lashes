@@ -30,20 +30,29 @@ const BAGS = [['PINK', '#e0388f'], ['RED', '#c62828'], ['YELLOW', '#f2c230'], ['
 
 // ---------------- HUD + screens ----------------
 document.head.insertAdjacentHTML('beforeend', `<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@1,700;1,900&family=Inter:wght@400;600;800&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@1,700;1,900&family=Inter:wght@400;600;800&family=Metal+Mania&display=swap" rel="stylesheet">
 <style>
 #fml{position:fixed;inset:0;pointer-events:none;font-family:Inter,system-ui,sans-serif;color:#fff;z-index:10;user-select:none}
 #fml .scr{position:absolute;inset:0;display:none;align-items:center;justify-content:center;flex-direction:column;pointer-events:auto;text-align:center}
 #fml .scr.on{display:flex}
-#title{background:radial-gradient(ellipse at 50% 60%,rgba(20,4,12,.25),rgba(5,2,6,.92) 75%)}
-.logo{font-family:'Playfair Display',Georgia,serif;font-style:italic;font-weight:900;font-size:clamp(54px,9vw,128px);line-height:1.05;padding:0 .12em .1em;letter-spacing:-.02em;
-  background:linear-gradient(180deg,#fff 0%,#ffd6e8 55%,#ff4f9a 100%);-webkit-background-clip:text;background-clip:text;color:transparent;filter:drop-shadow(0 6px 28px rgba(255,40,130,.35))}
-.lash{width:min(420px,60vw);height:48px;margin:6px auto 0;display:block}
-.tag{margin-top:18px;font-size:15px;letter-spacing:.32em;text-transform:uppercase;color:#ff9cc6;font-weight:600}
-.blurb{max-width:560px;margin:26px auto 0;font-size:16px;line-height:1.6;color:#e9dfe6}
-.btnp{margin-top:30px;pointer-events:auto;cursor:pointer;border:0;border-radius:999px;padding:16px 46px;font:800 16px Inter,sans-serif;letter-spacing:.2em;text-transform:uppercase;
-  color:#14040b;background:linear-gradient(180deg,#ff8fc0,#ff3d8f);box-shadow:0 10px 40px rgba(255,61,143,.45),inset 0 1px 0 rgba(255,255,255,.6);transition:transform .15s}
-.btnp:hover{transform:translateY(-2px) scale(1.03)}.btnp:disabled{opacity:.45;cursor:wait;transform:none}
+#title{background:radial-gradient(ellipse at 50% 55%,rgba(14,3,8,.62),rgba(5,2,6,.94) 72%)}   /* dark enough for the logo and the red tagline over the building */
+.logo{display:block;height:min(46vh,520px);max-width:92vw;object-fit:contain;margin:-2vh auto 0;filter:drop-shadow(0 18px 40px rgba(0,0,0,.75)) drop-shadow(0 0 30px rgba(200,20,70,.25))}
+.tag{margin-top:6px;font:400 20px 'Metal Mania',Impact,sans-serif;letter-spacing:.18em;text-transform:uppercase;color:#e8436f;text-shadow:0 2px 0 #2a0008}
+.blurb{max-width:560px;margin:14px auto 0;font-size:16px;line-height:1.6;color:#e9dfe6}
+/* buttons in the logo's style: torn metal plate, blood-pink paint, scratches, drips, jagged metal lettering */
+.btnp,.gtog{--grime:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='60'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9 .35' numOctaves='3' seed='7'/%3E%3CfeColorMatrix values='0 0 0 0 .08 0 0 0 0 0 0 0 0 0 .02 0 0 0 1.6 -.75'/%3E%3C/filter%3E%3Crect width='160' height='60' filter='url(%23n)'/%3E%3C/svg%3E");
+  position:relative;isolation:isolate;pointer-events:auto;cursor:pointer;border:0;background:none;text-transform:uppercase;transition:transform .15s,filter .15s}
+.btnp::before,.gtog::before{content:'';position:absolute;inset:0;z-index:-1;
+  clip-path:polygon(2% 10%,8% 0,21% 7%,34% 1%,49% 8%,62% 0,77% 6%,90% 0,98% 11%,100% 42%,97% 63%,100% 90%,89% 100%,75% 93%,60% 100%,45% 92%,29% 100%,13% 94%,0 100%,3% 68%,0 44%)}
+.btnp{margin-top:30px;padding:15px 50px 17px;font:400 24px 'Metal Mania',Impact,sans-serif;letter-spacing:.1em;color:#fff1f5;
+  text-shadow:0 2px 0 #3a000c,0 -1px 0 rgba(255,255,255,.25),0 0 14px rgba(255,70,130,.55);filter:drop-shadow(0 10px 22px rgba(150,10,45,.5))}
+.btnp::before{background:var(--grime),repeating-linear-gradient(97deg,transparent 0 37px,rgba(40,0,10,.35) 37px 38px,transparent 38px 71px),
+  linear-gradient(180deg,#f0559a 0%,#c3164f 48%,#7a0620 100%);box-shadow:inset 0 2px 0 rgba(255,220,235,.45)}
+.btnp::after{content:'';position:absolute;left:12%;right:12%;top:calc(100% - 3px);height:16px;z-index:-1;pointer-events:none;
+  background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 16' preserveAspectRatio='none'%3E%3Cpath fill='%237a0620' d='M0 0H200V2C190 2 188 4 187 9S183 14 182 9 180 2 170 2H120C112 2 111 5 110 13S105 16 104 10 102 2 96 2H50C44 2 43 4 42 8S39 11 38 7 36 2 30 2H0Z'/%3E%3C/svg%3E") center/100% 100% no-repeat}
+.btnp:hover{transform:translateY(-2px) scale(1.04);filter:drop-shadow(0 10px 26px rgba(255,30,60,.75)) drop-shadow(0 0 10px rgba(255,40,40,.5))}
+.btnp:active{transform:translateY(1px) scale(.99)}
+.btnp:disabled{opacity:.55;cursor:wait;transform:none;filter:grayscale(.5) drop-shadow(0 10px 22px rgba(0,0,0,.4))}
 .keys{margin-top:26px;display:flex;gap:18px;flex-wrap:wrap;justify-content:center;font-size:12.5px;color:#cbbfc7}
 .keys b{display:inline-block;min-width:22px;padding:3px 7px;margin-right:6px;border:1px solid rgba(255,255,255,.35);border-radius:6px;color:#fff;font-weight:600}
 #brief{background:rgba(4,2,5,.72)}
@@ -89,8 +98,10 @@ document.head.insertAdjacentHTML('beforeend', `<link rel="preconnect" href="http
 #end .sub{margin-top:14px;font-size:17px;color:#eadde4}#end .stats{margin-top:18px;font-size:14px;color:#bfb0b9}
 #pause{background:rgba(0,0,0,.55)}#pause h2{font:900 italic 44px 'Playfair Display',serif;margin:0}
 #mute{position:absolute;right:22px;bottom:18px;font-size:12px;color:#cdbfc8;display:none}
-.gtog{pointer-events:auto;cursor:pointer;margin-top:16px;background:none;border:1px solid rgba(255,255,255,.28);color:#efe4ea;border-radius:999px;padding:8px 18px;font:600 13px Inter,sans-serif}
-.gtog b{color:#5be39a}.gtog.off b{color:#ff8fb3}
+.gtog{margin-top:18px;padding:8px 24px 9px;font:400 16px 'Metal Mania',Impact,sans-serif;letter-spacing:.08em;color:#d9cbd1;text-shadow:0 1px 0 #000}
+.gtog::before{background:var(--grime),linear-gradient(180deg,#4a4246,#221c1f 60%,#140f11);box-shadow:inset 0 1px 0 rgba(255,255,255,.18)}
+.gtog b{font-weight:400;color:#ff4f8e;text-shadow:0 0 10px rgba(255,60,120,.6)}.gtog.off b{color:#8d8186;text-shadow:none}
+.gtog:hover{transform:translateY(-1px);color:#fff}
 </style>`);
 const ui = document.createElement('div'); ui.id = 'fml';
 ui.innerHTML = `
@@ -103,10 +114,7 @@ ui.innerHTML = `
 <div id="rec"><div class="bar"><i></i></div><div class="pct"></div><div class="sus"><i></i></div><div class="h">red bar = he's getting suspicious · full = alarm</div></div>
 <div id="big"></div><div id="mute">M - music on/off &nbsp;·&nbsp; G - floor guide <span id="gstate">on</span></div>
 <div class="scr on" id="title">
-  <div class="logo">For My Lashes</div>
-  <svg class="lash" viewBox="0 0 420 48"><path d="M20 10 Q210 70 400 10" fill="none" stroke="#ff7fb6" stroke-width="3"/>
-  ${Array.from({length: 23}, (_, i) => { const x = 40 + i * 15.5, t = (x - 20) / 380, y = 10 + 4 * 30 * t * (1 - t) * 1.0; const a = (t - 0.5) * 0.9;
-    return `<path d="M${x} ${y} q ${Math.sin(a) * 8} 14 ${Math.sin(a) * 18 + (t - .5) * 10} 22" fill="none" stroke="#ff7fb6" stroke-width="2.2" stroke-linecap="round"/>`; }).join('')}</svg>
+  <img class="logo" src="${new URL('../assets/logo.webp', import.meta.url).href}" alt="For My Lashes" draggable="false">
   <div class="tag">a heist. a blackout. a chase.</div>
   <div class="blurb">Your lash appointment is tonight and you're exactly €20 short. Somewhere in the Faculty of Architecture there's a backpack with a €20 note in the front pocket. It's guarded by a man with a CCTV camera for a head.</div>
   <button class="btnp" id="play" disabled>Loading the building…</button>
