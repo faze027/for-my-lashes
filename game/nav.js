@@ -43,12 +43,17 @@ export class Nav {
     return best;
   }
   len(a, b) { return Math.hypot(this.x[a] - this.x[b], this.z[a] - this.z[b], (this.y[a] - this.y[b]) * 1.5); }
-  // distance (m) from every node to the nearest goal node, walking forward along edges
-  field(goals) {
+  // a one-way step down (jumping off a terrace edge or through a facade gap: you couldn't walk back up it). Stairs go both ways.
+  drop(a, b) { if (this.y[b] - this.y[a] > -0.1) return false;
+    for (let s = 0; s < 4; s++) if (this.adj[b * 4 + s] === a) return false; return true; }
+  // distance (m) from every node to the nearest goal node, walking forward along edges (noDrop: without jumping down)
+  field(goals, noDrop = false) {
     const N = this.n, d = new Float32Array(N).fill(Infinity), h = new Heap();
     for (const g of goals) { d[g] = 0; h.push(0, g); }
     while (h.size) { const b = h.pop(), db = d[b];
-      for (let s = 0; s < 6; s++) { const a = this.radj[b * 6 + s]; if (a < 0) break; const nd = db + this.len(a, b); if (nd < d[a]) { d[a] = nd; h.push(nd, a); } } }
+      for (let s = 0; s < 6; s++) { const a = this.radj[b * 6 + s]; if (a < 0) break; if (noDrop && this.drop(a, b)) continue;
+        const nd = db + this.len(a, b); if (nd < d[a]) { d[a] = nd; h.push(nd, a); } } }
+    if (noDrop) d.noDrop = true;
     return d;
   }
   // follow a field downhill from node a: the route as node ids (max m metres)
@@ -56,20 +61,33 @@ export class Nav {
     const out = [a]; let cur = a, L = 0;
     while (d[cur] > 0 && L < m && out.length < 4000) {
       let best = -1, bd = d[cur];
-      for (let s = 0; s < 4; s++) { const b = this.adj[cur * 4 + s]; if (b >= 0 && d[b] < bd) { bd = d[b]; best = b; } }
+      for (let s = 0; s < 4; s++) { const b = this.adj[cur * 4 + s]; if (b >= 0 && d[b] < bd && !(d.noDrop && this.drop(cur, b))) { bd = d[b]; best = b; } }
       if (best < 0) break; L += this.len(cur, best); out.push(best); cur = best;
     }
     return out;
   }
-  // can you walk a straight line from node a to node b on the grid (same floor, every cell walkable)?
+  has(a, b) { for (let s = 0; s < 4; s++) if (this.adj[a * 4 + s] === b) return true; return false; }
+  // can you walk a straight line from node a to node b? Every grid cell the line crosses must be joined to the previous
+  // one by a real edge (a cell that merely exists can sit behind a window), and the cells beside it must be walkable too
+  // (the player is 0.6 m wide)
   line(a, b) {
-    const dx = this.x[b] - this.x[a], dz = this.z[b] - this.z[a], L = Math.hypot(dx, dz), n = Math.ceil(L / (this.cell * 0.5));
-    let y = this.y[a];
-    for (let i = 1; i < n; i++) { const t = i / n, x = this.x[a] + dx * t, z = this.z[a] + dz * t;
-      const k = this.at(Math.round(x / this.cell), Math.round(z / this.cell), y, 0.45); if (k < 0) return false; y = this.y[k];
-      // also the 4 cells around (the player is 0.6 m wide)
-      if (this.at(Math.floor(x / this.cell), Math.floor(z / this.cell), y, 0.45) < 0 || this.at(Math.ceil(x / this.cell), Math.ceil(z / this.cell), y, 0.45) < 0) return false; }
-    return Math.abs(this.y[b] - y) < 0.45;
+    const S = this.cell, dx = this.x[b] - this.x[a], dz = this.z[b] - this.z[a], L = Math.hypot(dx, dz), n = Math.ceil(L / (S * 0.25));
+    let cur = a;
+    for (let i = 1; i <= n; i++) { const t = i / n, x = this.x[a] + dx * t, z = this.z[a] + dz * t;
+      const ix = Math.round(x / S), iz = Math.round(z / S), cx = this.ix[cur], cz = this.iz[cur];
+      if (ix !== cx || iz !== cz) {
+        if (Math.abs(ix - cx) > 1 || Math.abs(iz - cz) > 1) return false;
+        const k = this.at(ix, iz, this.y[cur], 0.45); if (k < 0) return false;
+        if (ix !== cx && iz !== cz) {                           // diagonal: through either side cell
+          let ok = false;
+          for (const [mx, mz] of [[ix, cz], [cx, iz]]) { const m = this.at(mx, mz, this.y[cur], 0.45); if (m >= 0 && this.has(cur, m) && this.has(m, k)) { ok = true; break; } }
+          if (!ok) return false;
+        } else if (!this.has(cur, k)) return false;
+        cur = k;
+      }
+      if (this.at(Math.floor(x / S), Math.floor(z / S), this.y[cur], 0.45) < 0 || this.at(Math.ceil(x / S), Math.ceil(z / S), this.y[cur], 0.45) < 0) return false;
+    }
+    return cur === b;
   }
   // string-pulled route: corner points only
   smooth(ids, maxPts = 12) {

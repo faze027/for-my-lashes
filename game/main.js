@@ -20,8 +20,9 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const wrapA = a => { while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI) a += 2 * Math.PI; return a; };
 
 // ---------------- tuning ----------------
-const WALK = 3.3, SPRINT = 5.5, STAM = 4.5, REGEN = 0.45;        // m/s, seconds of sprint, refill per second
-const CH_V0 = 3.2, CH_ACC = 0.025, CH_VMAX = 4.4;                // chaser: 3.2 m/s rising slowly to 4.4 - slower than your sprint (5.5)
+const RUN = 5.5;                                                   // m/s: you always run (no sprint key, no stamina)
+W.arrowStrafe = true;                                              // arrow keys move like W A S D
+const CH_V0 = 4.0, CH_ACC = 0.025, CH_VMAX = 5.0;                // chaser: 4.0 m/s rising slowly to 5.0 - still slower than you (5.5)
 const HEAD_MONEY = 30, HEAD_CAUGHT = 20;                         // head start before the chase: with the €20 / caught stealing
 const SPAWN_MIN = 24;                                            // when the money head start ends he appears at least this far behind you (walking distance)
 const REACH_TIME = 4.2;                                          // seconds of holding to reach the bag
@@ -88,6 +89,8 @@ document.head.insertAdjacentHTML('beforeend', `<link rel="preconnect" href="http
 #end .sub{margin-top:14px;font-size:17px;color:#eadde4}#end .stats{margin-top:18px;font-size:14px;color:#bfb0b9}
 #pause{background:rgba(0,0,0,.55)}#pause h2{font:900 italic 44px 'Playfair Display',serif;margin:0}
 #mute{position:absolute;right:22px;bottom:18px;font-size:12px;color:#cdbfc8;display:none}
+.gtog{pointer-events:auto;cursor:pointer;margin-top:16px;background:none;border:1px solid rgba(255,255,255,.28);color:#efe4ea;border-radius:999px;padding:8px 18px;font:600 13px Inter,sans-serif}
+.gtog b{color:#5be39a}.gtog.off b{color:#ff8fb3}
 </style>`);
 const ui = document.createElement('div'); ui.id = 'fml';
 ui.innerHTML = `
@@ -98,7 +101,7 @@ ui.innerHTML = `
 <div id="prompt"></div><div id="xh"></div><div id="stam"><i></i></div><div id="near"></div>
 <div id="tlight"><div class="lamps"><i></i><i></i><i></i></div><div class="msg"></div></div>
 <div id="rec"><div class="bar"><i></i></div><div class="pct"></div><div class="sus"><i></i></div><div class="h">red bar = he's getting suspicious · full = alarm</div></div>
-<div id="big"></div><div id="mute">M - music on/off</div>
+<div id="big"></div><div id="mute">M - music on/off &nbsp;·&nbsp; G - floor guide <span id="gstate">on</span></div>
 <div class="scr on" id="title">
   <div class="logo">For My Lashes</div>
   <svg class="lash" viewBox="0 0 420 48"><path d="M20 10 Q210 70 400 10" fill="none" stroke="#ff7fb6" stroke-width="3"/>
@@ -107,7 +110,8 @@ ui.innerHTML = `
   <div class="tag">a heist. a blackout. a chase.</div>
   <div class="blurb">Your lash appointment is tonight and you're exactly €20 short. Somewhere in the Faculty of Architecture there's a backpack with a €20 note in the front pocket. It's guarded by a man with a CCTV camera for a head.</div>
   <button class="btnp" id="play" disabled>Loading the building…</button>
-  <div class="keys"><span><b>W A S D</b>move</span><span><b>Mouse</b>look</span><span><b>Shift</b>sprint</span><span><b>E</b>sit / interact</span><span><b>Space</b> / <b>Click</b>reach</span><span><b>M</b>music</span></div>
+  <button class="gtog" id="gtog">Floor guide: <b>ON</b></button>
+  <div class="keys"><span><b>W A S D</b> / <b>Arrows</b>move</span><span><b>Mouse</b>look</span><span><b>E</b>sit / interact</span><span><b>Space</b> / <b>Click</b>reach</span><span><b>M</b>music</span><span><b>G</b>floor guide</span></div>
 </div>
 <div class="scr" id="brief"><div class="card"><h2>The job</h2><div id="briefTxt"></div><button class="btnp" id="go">I'm ready</button></div></div>
 <div class="scr" id="howto"><div class="card"><h2>How to steal the €20</h2>
@@ -116,7 +120,7 @@ ui.innerHTML = `
   <div class="rule"><div class="lmp" style="background:#ff3030;box-shadow:0 0 14px #ff3030"></div><p><b>RED - he's watching you.</b> Don't move. Moving now fills the red bar; if it fills, the alarm goes off.</p></div>
   <p><small>Your hand stays where it is when you let go. Get it all the way to the bag to grab the €20.</small></p>
   <button class="btnp" id="howgo">Got it</button></div></div>
-<div class="scr" id="pause"><h2>Paused</h2><button class="btnp" id="resume">Resume</button></div>
+<div class="scr" id="pause"><h2>Paused</h2><button class="btnp" id="resume">Resume</button><br><button class="gtog" id="gtog2">Floor guide: <b>ON</b></button></div>
 <div class="scr" id="end"><div class="card"><h1></h1><div class="sub"></div><div class="stats"></div><button class="btnp" id="studioBtn" style="display:none">Open the Lash Studio</button><br><button class="btnp" id="again">Play again</button></div></div>`;
 document.body.appendChild(ui);
 const $ = s => ui.querySelector(s);
@@ -125,7 +129,7 @@ const disp = (id, v) => { $(id).style.display = v; };
 function big(html, ms = 1400) { const b = $('#big'); b.innerHTML = html; b.style.opacity = 1; clearTimeout(big.t); if (ms) big.t = setTimeout(() => b.style.opacity = 0, ms); }
 
 // ---------------- data ----------------
-const nav = new Nav(await (await fetch('data/nav.json')).json());
+const nav = new Nav(await (await fetch('data/nav.json', {cache: 'no-cache'})).json());
 const roomName = i => i < 0 ? 'outside' : nav.rooms[i].replace(/ - [\d.]+ m²$/, '');
 const floorName = y => y < -1 ? 'basement' : y < 2.6 ? 'ground floor' : y < 6.5 ? '1st floor' : '2nd floor';
 // stages: in rooms with space, a 2.5 x 3.5 m clear block (player chair -> desk -> guard)
@@ -153,7 +157,19 @@ const EXITS = [];
   for (let h = 0; h < q.length; h++) { const a = q[h]; for (let s = 0; s < 4; s++) { const b = nav.adj[a * 4 + s]; if (b >= 0 && d[b] < 0) { d[b] = d[a] + 1; q.push(b); } } }
   for (let i = 0; i < N; i++) if (ground(i) && d[i] >= 4) EXITS.push(i);
 }
-const exitField = nav.field(EXITS), isExit = new Uint8Array(nav.n); for (const i of EXITS) isExit[i] = 1;
+// the escape route goes out through the building's real exterior doors (main entrance, west end), never through a gap in the
+// facade or off an edge: its goals are the open ground 3-6 m outside those doors, and it is built without drop steps
+const FOOT = D.exits ? D.exits.foot : null;
+const inFoot = (x, z) => { if (!FOOT) return false; let c = false;
+  for (let i = 0, j = FOOT.length - 1; i < FOOT.length; j = i++) { const [xi, zi] = FOOT[i], [xj, zj] = FOOT[j];
+    if ((zi > z) !== (zj > z) && x < (xj - xi) * (z - zi) / (zj - zi) + xi) c = !c; } return c; };
+const DOOR_GOALS = [];
+if (D.exits) for (let i = 0; i < nav.n; i++) {
+  if (!nav.out[i] || nav.y[i] < -0.7 || nav.y[i] > 0.75 || inFoot(nav.x[i], nav.z[i])) continue;
+  for (const [x, z] of D.exits.doors) { const dd = Math.hypot(nav.x[i] - x, nav.z[i] - z); if (dd > 3 && dd < 6) { DOOR_GOALS.push(i); break; } }
+}
+const exitField = nav.field(DOOR_GOALS.length ? DOOR_GOALS : EXITS, true), isExit = new Uint8Array(nav.n);
+for (const i of EXITS) isExit[i] = 1; for (const i of DOOR_GOALS) isExit[i] = 1;      // through a door, or anywhere out on open ground
 
 // ---------------- assets ----------------
 const loader = new G.GLTFLoader();
@@ -221,9 +237,9 @@ function alarmPulse(t) {                                         // red emergenc
 }
 
 // ---------------- run state ----------------
-const S = {phase: 'title', t0: 0, time: 0, money: false, stam: STAM, stage: null, bag: null, bagCol: null, decoys: [], field: null, chaser: null,
+const S = {phase: 'title', t0: 0, time: 0, money: false, stage: null, bag: null, bagCol: null, decoys: [], field: null, chaser: null,
   stepAcc: 0, dirT: 0, paused: false};
-window.FML = {S, nav, STAGES, EXITS, guard, setLights};          // console / test hook
+window.FML = {S, nav, STAGES, EXITS, DOOR_GOALS, exitField, guard, setLights};          // console / test hook
 
 function stagePose(st) {                                        // world positions of the stage pieces
   const i = st.node, o = V3(nav.x[i], nav.y[i], nav.z[i]), f = st.f.clone(), r = V3(-f.z, 0, f.x);   // r = right of the seated player
@@ -244,7 +260,7 @@ function setupRun() {
   // keep people away from the stage
   for (const p of G.PPL) { const d = p.o.position.distanceTo(ps.o); p.hide = d < 5.5; }
   S.field = nav.field([st.node]);
-  S.money = false; S.stam = STAM; S.time = 0; S.chaser = null; S.steal = null; S.run = (S.run || 0) + 1; S.alarm = false;
+  S.money = false; S.time = 0; S.chaser = null; S.steal = null; S.run = (S.run || 0) + 1; S.alarm = false;
 }
 
 // ---------------- flow ----------------
@@ -266,7 +282,7 @@ function brief() {
   const st = S.stage, y = nav.y[st.node], col = S.bagCol;
   $('#briefTxt').innerHTML = `<p>There's a <span class="bag" style="background:${col[1]}">${col[0]}</span> backpack in <b>${roomName(st.room)}</b> (${floorName(y)}). €20 is sticking out of the front pocket.</p>
     <p>It's guarded. When you get there, <b>sit down</b> and reach for it <b>only while he's looking away</b>. If he sees your hand move, the alarm goes off.</p>
-    <p>Follow the directions in the top right. Once you have the money, <b>get out of the building</b>.</p><p><small>Tip: Shift sprints, but your stamina runs out.</small></p>`;
+    <p>Follow the directions in the top right. Once you have the money, <b>get out of the building</b>.</p><p><small>Tip: you always run. Don't stop moving once he's after you.</small></p>`;
 }
 function countdown() {
   lockMouse();
@@ -294,6 +310,7 @@ document.addEventListener('pointerlockchange', () => {
 });
 addEventListener('keydown', e => {
   if (e.code === 'KeyM') { snd.setMuted(!snd.muted); }
+  if (e.code === 'KeyG') setGuide(S.guideOff);
   if (e.code === 'KeyE' && S.phase === 'mission' && S.canSit) sitDown();
   if (e.code === 'Space' && S.phase === 'steal') { S.reach = true; e.preventDefault(); }
 });
@@ -382,7 +399,7 @@ function caughtStealing() {
 function standUp() {
   const ps = S.pose; if (S.hand) { const h = S.hand; S.hand = null; setTimeout(() => scene.remove(h), 0); }
   W.feet.copy(ps.at(0, -0.6)); W.yaw = ps.yaw; W.pitch = 0; W.hold = false; W.on = true; lastT = performance.now();
-  hud(true); disp('#stam', 'block');
+  hud(true);
 }
 
 // ---------------- chase ----------------
@@ -547,9 +564,70 @@ function stairInfo(ids) {
   const yEnd = nav.y[ids[Math.min(ids.length - 1, j - 1)]], up = yEnd > nav.y[ids[j0]];
   return {dS, up, yEnd, floors: Math.max(1, Math.round(Math.abs(yEnd - nav.y[ids[j0]]) / 3.4))};
 }
+// ---------------- floor guide: a glowing ribbon along the next ~40 m of the route, arrows flowing along it ----------------
+const path = (() => {
+  const MAXP = 240, STEP_M = 0.2, HALF = 0.2;                     // up to 48 m of ribbon, 0.4 m wide
+  const pos = new Float32Array(MAXP * 2 * 3), uv = new Float32Array(MAXP * 2 * 2), idx = [];
+  for (let i = 0; i < MAXP - 1; i++) { const a = i * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3).setUsage(THREE.DynamicDrawUsage));
+  geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2).setUsage(THREE.DynamicDrawUsage)); geo.setIndex(idx); geo.setDrawRange(0, 0);
+  const mat = new THREE.ShaderMaterial({transparent: true, depthWrite: false, toneMapped: false, side: THREE.DoubleSide,
+    polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4,
+    uniforms: {col: {value: new THREE.Color(0xff5fa8)}, t: {value: 0}, len: {value: 1}, off: {value: 0}},
+    vertexShader: `varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }`,
+    fragmentShader: `uniform vec3 col; uniform float t, len, off; varying vec2 vUv;
+      void main() {
+        float u = vUv.x, v = abs(vUv.y);
+        float body = 1. - smoothstep(.55, 1., v);                                  // soft edges
+        float chev = fract((u + off) * .9 + v * .45 - t * 1.4);                   // arrows (V shapes) flowing forward, fixed to the floor
+        float arrow = smoothstep(.0, .06, chev) * (1. - smoothstep(.22, .3, chev));
+        float core = 1. - smoothstep(.0, .35, v);                                  // a brighter centre line
+        float fade = smoothstep(.0, 1.2, u) * (1. - smoothstep(len - 10., len, u));  // in at your feet, out far ahead
+        float a = body * (.22 + .18 * core + .6 * arrow) * fade;
+        gl_FragColor = vec4(col * (1.15 + .9 * arrow), a);
+      }`});
+  const mesh = new THREE.Mesh(geo, mat); mesh.frustumCulled = false; mesh.renderOrder = 5; scene.add(mesh);
+  // floor height under a point, following the route's own floor (and the stair nosings)
+  let yCur = 0; const floorY = (x, z) => { const k = nav.at(Math.round(x / nav.cell), Math.round(z / nav.cell), yCur, 0.5); if (k >= 0) yCur = nav.y[k]; return yCur; };
+  function set(ids, col, dist) {
+    mat.uniforms.col.value.set(col); mat.uniforms.off.value = -(dist % 1000);
+    const cp = nav.smooth(ids, 24); if (cp.length < 2) { geo.setDrawRange(0, 0); return; }
+    const pts = [V3(W.feet.x, nav.y[cp[0]], W.feet.z)];                          // start right at your feet
+    for (let i = 1; i < cp.length; i++) pts.push(V3(nav.x[cp[i]], nav.y[cp[i]], nav.z[cp[i]]));
+    let L = 0; for (let i = 1; i < pts.length; i++) L += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].z - pts[i - 1].z);
+    if (L < 0.5) { geo.setDrawRange(0, 0); return; }
+    const curve = new THREE.CatmullRomCurve3(pts, false, 'centripetal', 0.5);   // rounded corners
+    const n = Math.min(MAXP, Math.max(2, Math.ceil(L / STEP_M) + 1)), sp = curve.getSpacedPoints(n - 1);
+    yCur = nav.y[cp[0]]; const ys = sp.map(p => floorY(p.x, p.z));
+    let u = 0;
+    for (let i = 0; i < n; i++) {
+      let y = ys[i]; for (let k = Math.max(0, i - 2); k <= Math.min(n - 1, i + 2); k++) y = Math.max(y, ys[k]);   // ride the stair nosings
+      const a = sp[Math.max(0, i - 1)], b = sp[Math.min(n - 1, i + 1)]; let dx = b.x - a.x, dz = b.z - a.z; const dl = Math.hypot(dx, dz) || 1; dx /= dl; dz /= dl;
+      if (i) u += Math.hypot(sp[i].x - sp[i - 1].x, sp[i].z - sp[i - 1].z);
+      const o = i * 6, nx = -dz * HALF, nz = dx * HALF, yy = y + 0.04;
+      pos[o] = sp[i].x + nx; pos[o + 1] = yy; pos[o + 2] = sp[i].z + nz; pos[o + 3] = sp[i].x - nx; pos[o + 4] = yy; pos[o + 5] = sp[i].z - nz;
+      uv[i * 4] = u; uv[i * 4 + 1] = 1; uv[i * 4 + 2] = u; uv[i * 4 + 3] = -1;
+    }
+    mat.uniforms.len.value = u;
+    geo.attributes.position.needsUpdate = true; geo.attributes.uv.needsUpdate = true; geo.setDrawRange(0, (n - 1) * 6);
+  }
+  return {set, tick: t => { mat.uniforms.t.value = t / 1000; }, hide: () => geo.setDrawRange(0, 0)};
+})();
+
+// the floor guide is on by default; the start screen, the pause screen and G switch it, and the choice is remembered
+function setGuide(on) {
+  S.guideOff = !on; if (!on) path.hide(); try { localStorage.setItem('fml.guide', on ? '1' : '0'); } catch (_) {}
+  for (const b of document.querySelectorAll('.gtog')) { b.classList.toggle('off', !on); b.querySelector('b').textContent = on ? 'ON' : 'OFF'; }
+  const g = document.getElementById('gstate'); if (g) g.textContent = on ? 'on' : 'off';
+}
+for (const b of document.querySelectorAll('.gtog')) b.onclick = e => { e.stopPropagation(); setGuide(S.guideOff); b.blur(); };
+{ let v = null; try { v = localStorage.getItem('fml.guide'); } catch (_) {} setGuide(v !== '0'); }
+
 function updDirections(field, label) {
   const pn = nav.nearest(W.feet); if (pn < 0) return;
   const ids = nav.route(pn, field, 60), dist = field[pn];
+  if (S.guideOff || dist < 1.2) path.hide(); else path.set(nav.route(pn, field, 44), label === 'exit' ? 0x4dff9a : 0xff5fa8, dist);
   const pts = nav.smooth(ids, 4);
   let k = pts[1] ?? pts[0];
   if (pts[2] !== undefined && Math.hypot(nav.x[k] - W.feet.x, nav.z[k] - W.feet.z) < 1.6) k = pts[2];
@@ -571,7 +649,7 @@ function updDirections(field, label) {
   const svg = $('#dir svg'); if (svg.dataset.k !== icon.length + cls) { svg.innerHTML = icon; svg.dataset.k = icon.length + cls; }
   svg.style.transform = `rotate(${rot.toFixed(0)}deg)`; $('#dir').className = cls;
   $('#dir .i').textContent = txt; $('#dir .d').innerHTML = sub;
-  $('#dir .to').textContent = (label === 'exit' ? 'EXIT · open ground outside' : `${S.bagCol[0]} BACKPACK · ${roomName(S.stage.room)} · ${floorName(nav.y[S.stage.node])}`) + ` · you: ${floorName(W.feet.y)}`;
+  $('#dir .to').textContent = (label === 'exit' ? 'EXIT · main entrance, follow the green arrows' : `${S.bagCol[0]} BACKPACK · ${roomName(S.stage.room)} · ${floorName(nav.y[S.stage.node])}`) + ` · you: ${floorName(W.feet.y)}`;
 }
 
 // ---------------- main loop (called by the scene every frame) ----------------
@@ -582,17 +660,14 @@ window.GAME_TICK = t => {
   for (const g of [guard]) if (g.o.visible) g.mixer.update(dt);
   if (S.anim) S.anim(t);
   if (S.paused) return;
+  if (S.phase === 'mission' || S.phase === 'chase') path.tick(t); else path.hide();
   if (S.phase === 'mission' || S.phase === 'chase') {
     S.time = (t - S.t0) / 1000; $('#tl .t').textContent = fmt(S.time);
-    // speed + stamina
-    const k = W.keys, mv = k.KeyW || k.KeyA || k.KeyS || k.KeyD || k.ArrowUp || k.ArrowDown, sprint = (k.ShiftLeft || k.ShiftRight) && mv && S.stam > 0.05;
-    S.stam = sprint ? Math.max(0, S.stam - dt) : Math.min(STAM, S.stam + REGEN * dt * (mv ? 1 : 1.6));
-    W.speed = sprint ? SPRINT : WALK;
-    $('#stam i').style.width = (S.stam / STAM * 100).toFixed(1) + '%'; disp('#stam', S.stam < STAM - 0.01 || S.phase === 'chase' ? 'block' : 'none');
+    // speed: always running
+    const sprint = true; W.speed = RUN;
     // footsteps
     const p = W.feet; if (S.lastFeet) { const d = Math.hypot(p.x - S.lastFeet.x, p.z - S.lastFeet.z); S.stepAcc += d; if (S.stepAcc > (sprint ? 1.25 : 0.85)) { S.stepAcc = 0; snd.footstep(sprint, S.phase === 'chase' ? 1.3 : 0.8); } }
     S.lastFeet = p.clone();
-    if (sprint && S.stam < 0.5 && Math.random() < dt * 2) snd.breath(1);
     S.dirT -= dt; if (S.dirT <= 0) { S.dirT = 0.2; updDirections(S.phase === 'mission' ? S.field : exitField, S.phase === 'mission' ? 'bag' : 'exit'); }
   }
   if (S.phase === 'mission') {
