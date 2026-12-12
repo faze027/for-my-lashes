@@ -27,16 +27,18 @@
 #hc canvas{display:block;margin:10px auto 6px;border:1px solid #ddd;width:300px;height:90px}
 #hc input{display:block;width:300px;margin:6px auto 4px;padding:9px 10px;font-size:16px;border:1px solid #bbb;border-radius:2px;outline:none}
 #hc input:focus{border-color:#4a90e2}
+#hc input:disabled{background:#f1f8f3;border-color:#9fd3b2;color:#1d6b3c}
+#hc .again{display:none;margin:8px 15px 0;font-size:14px;color:#222}
+#hc .again.on{display:block;animation:hcin .3s ease-out}
+#hc .again b{color:#4a90e2}
+#hc .again input{margin:6px auto 0}
 #hc .err{height:18px;margin:0 15px;color:#d93025;font-size:13px}
 #hc .foot{display:flex;align-items:center;gap:6px;border-top:1px solid #e3e3e3;padding:8px 12px;margin-top:6px}
 #hc .ic{width:32px;height:32px;border:0;background:none;cursor:pointer;opacity:.55;display:flex;align-items:center;justify-content:center;border-radius:2px}
 #hc .ic:hover{opacity:.9;background:#f1f1f1}
 #hc .vf{margin-left:auto;background:#4a90e2;color:#fff;border:0;border-radius:2px;padding:10px 22px;font:600 14px Roboto,Arial,sans-serif;text-transform:uppercase;cursor:pointer}
 #hc .vf:hover{background:#3b7dd8}
-#hc .wink{max-width:560px;padding:0 24px;text-align:center;font:600 26px/1.45 Roboto,Arial,sans-serif;color:#222;animation:hcin .4s ease-out}
-#hc .wink span{display:inline-block;animation:hcwink 1.2s ease-in-out .4s 2}
 @keyframes hcin{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
-@keyframes hcwink{50%{transform:rotate(-12deg) scale(1.2)}}
 #hc.bye{transition:opacity .45s;opacity:0}
 #hc .tip{position:absolute;bottom:-26px;left:0;right:0;text-align:center;font-size:12px;color:#777;display:none}`;
   const st = document.createElement('style'); st.textContent = css; document.head.appendChild(st);
@@ -50,6 +52,8 @@
     <div class="head"><small>Type the text in the image</small><strong>to continue</strong><small>Letters are not case-sensitive</small></div>
     <canvas width="600" height="180"></canvas>
     <input type="text" autocomplete="off" spellcheck="false" aria-label="Text in the image" placeholder="Type the text">
+    <div class="again"><div>Now say it again. Type <b>I hate art</b> to continue</div>
+      <input type="text" autocomplete="off" spellcheck="false" aria-label="Type I hate art" placeholder="Type it again"></div>
     <div class="err"></div>
     <div class="foot">
       <button class="ic rf" title="Get a new challenge"><svg width="20" height="20" viewBox="0 0 24 24"><path d="M17.65 6.35A7.96 7.96 0 0 0 12 4a8 8 0 1 0 7.73 10h-2.08A6 6 0 1 1 12 6c1.66 0 3.14.69 4.22 1.78L13 11h7V4z" fill="#555"/></svg></button>
@@ -63,6 +67,7 @@
   if (document.body) mount(); else document.addEventListener('DOMContentLoaded', mount);
   const $ = s => hc.querySelector(s);
   const cb = $('.cb'), pop = $('.pop'), cv = $('canvas'), inp = $('input'), err = $('.err');
+  const again = $('.again'), inp2 = $('.again input'); let step = 1;
 
   // distorted text: each letter rotated / shifted along a wave, strike lines and speckle noise on top
   function draw() {
@@ -92,28 +97,26 @@
     setTimeout(() => { cb.classList.remove('spin'); draw(); pop.classList.add('on'); inp.value = ''; err.textContent = ''; inp.focus(); }, 900);
   });
   cb.addEventListener('keydown', e => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); cb.click(); } });
+  const norm = t => t.toLowerCase().replace(/[^a-z]+/g, ' ').trim();
   function verify() {
-    const v = inp.value.toLowerCase().replace(/[^a-z]+/g, ' ').trim();
-    if (v === ANSWER) {
-      pop.classList.remove('on'); cb.classList.add('ok'); cb.setAttribute('aria-checked', 'true');
-      sessionStorage.setItem('fml_human', '1');
-      setTimeout(() => {                                   // the punchline, for 5 s, then into the game
-        $('.box').style.display = 'none';
-        const msg = document.createElement('div'); msg.className = 'wink';
-        msg.innerHTML = 'I know you\u2019re a human, I just wanted to see you typing it <span>\u{1F609}</span>';
-        hc.appendChild(msg);
-        setTimeout(() => { hc.classList.add('bye'); setTimeout(() => hc.remove(), 480); }, 5000);
-      }, 700);
-    } else {
-      err.textContent = v ? 'Please try again.' : 'Please type the text in the image.'; inp.value = ''; draw(); inp.focus();
+    if (step === 1) {                                     // the captcha: "We hate art"
+      const v = norm(inp.value);
+      if (v !== ANSWER) { err.textContent = v ? 'Please try again.' : 'Please type the text in the image.'; inp.value = ''; draw(); inp.focus(); return; }
+      step = 2; inp.disabled = true; err.textContent = ''; again.classList.add('on'); inp2.value = ''; inp2.focus();
+      return;
     }
+    const v = norm(inp2.value);                           // and again, in the first person: "I hate art"
+    if (v !== 'i hate art') { err.textContent = v ? 'Please try again. Type: I hate art' : 'Please type: I hate art'; inp2.value = ''; inp2.focus(); return; }
+    pop.classList.remove('on'); cb.classList.add('ok'); cb.setAttribute('aria-checked', 'true');
+    sessionStorage.setItem('fml_human', '1');
+    setTimeout(() => { hc.classList.add('bye'); setTimeout(() => hc.remove(), 480); }, 700);
   }
   $('.vf').addEventListener('click', verify);
-  $('.rf').addEventListener('click', () => { draw(); err.textContent = ''; inp.focus(); });
+  $('.rf').addEventListener('click', () => { if (step === 1) { draw(); err.textContent = ''; inp.focus(); } else inp2.focus(); });
   $('.au').addEventListener('click', () => { err.textContent = 'Audio challenge is not available right now.'; inp.focus(); });
   $('.in').addEventListener('click', () => { err.textContent = 'Type the words you see in the picture.'; inp.focus(); });
   for (const t of ['keydown', 'keyup', 'keypress']) hc.addEventListener(t, e => {   // typing here must not drive the game (M = music etc.)
-    if (t === 'keydown' && e.key === 'Enter' && e.target === inp) verify();
+    if (t === 'keydown' && e.key === 'Enter' && (e.target === inp || e.target === inp2)) verify();
     e.stopPropagation();
   });
 })();
