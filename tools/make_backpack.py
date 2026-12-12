@@ -147,22 +147,22 @@ body.data.materials.append(M_DARK)
 zp = [(math.sin(a) * 0.4, -0.012, H / 2 + math.cos(a) * 0.4) for a in np.linspace(-1.72, 1.72, 60)]
 zp = [p for p in zp if p[2] > 0.12]
 zl = on_surface(body, zp, push=0.002, frm=Vector((0, -0.012, 0.2)))
-tube("MainZip", zl, 0.0042, M_TAPE)
+tube("MainZip", zl, 0.0065, M_TAPE)
 # second zip a little behind it (two-compartment look)
 zp2 = [(math.sin(a) * 0.4, 0.03, H / 2 + math.cos(a) * 0.4) for a in np.linspace(-1.5, 1.5, 50)]
 zp2 = [p for p in zp2 if p[2] > 0.2]
-tube("Zip2", on_surface(body, zp2, push=0.002, frm=Vector((0, 0.03, 0.2))), 0.0035, M_TAPE)
+tube("Zip2", on_surface(body, zp2, push=0.002, frm=Vector((0, 0.03, 0.2))), 0.0055, M_TAPE)
 # piping seam along the front panel border
 pip = []
 for a in np.linspace(0, 2 * math.pi, 80):
     pip.append((math.cos(a) * 0.13, -0.2, 0.2 + math.sin(a) * 0.185))
-tube("Piping", on_surface(body, pip, push=0.0015, frm=Vector((0, 0.0, 0.2))), 0.002, M_DARK, cyclic=True)
+tube("Piping", on_surface(body, pip, push=0.0015, frm=Vector((0, 0.0, 0.2))), 0.0035, M_WEB, cyclic=True)
 
 # ---------------- front pocket ----------------
 pk = soft_box("Pocket", 0.235, 0.06, 0.19, (0, -D / 2 - 0.05, 0.125), crease=0.4, cuts=5, level=2, bulge_front=0.6, dome=0.5, m=M_DARK)
 pz = [(x, -0.3, 0.2 + 0.012 * math.cos(x / 0.1 * 1.4)) for x in np.linspace(-0.1, 0.1, 30)]
 pzl = on_surface(pk, pz, push=0.002, frm=Vector((0, -0.08, 0.205)))
-tube("PocketZip", pzl, 0.0038, M_TAPE)
+tube("PocketZip", pzl, 0.006, M_TAPE)
 # pocket zip pull, hanging down from the right end
 end = Vector(pzl[-4])
 box("PocketPull", (0.012, 0.004, 0.026), end + Vector((0, -0.004, -0.016)), M_ZIP)

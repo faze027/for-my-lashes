@@ -5,24 +5,104 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 const std = (color, rough = 0.85, metal = 0, extra = {}) => new THREE.MeshStandardMaterial({color, roughness: rough, metalness: metal, ...extra});
 const shadow = o => { o.traverse(m => { if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; } }); return o; };
 
-// ---------------- €20 note (canvas texture) ----------------
-let NOTE_TEX = null;
-function noteTex() {
-  if (NOTE_TEX) return NOTE_TEX;
-  const c = document.createElement('canvas'); c.width = 512; c.height = 272; const g = c.getContext('2d');
-  const gr = g.createLinearGradient(0, 0, 512, 272); gr.addColorStop(0, '#5b8fc9'); gr.addColorStop(0.55, '#9cc2e6'); gr.addColorStop(1, '#4f79b8');
-  g.fillStyle = gr; g.fillRect(0, 0, 512, 272);
-  g.strokeStyle = 'rgba(255,255,255,.35)'; g.lineWidth = 2; for (let i = 0; i < 18; i++) { g.beginPath(); g.arc(150, 136, 20 + i * 9, 0, Math.PI * 2); g.stroke(); }
-  g.fillStyle = 'rgba(20,40,90,.85)'; g.font = 'bold 120px Georgia, serif'; g.fillText('20', 300, 150);
-  g.font = 'bold 34px Georgia, serif'; g.fillText('EURO', 318, 200); g.fillText('€', 40, 70);
-  g.fillStyle = '#f2d24b'; for (let i = 0; i < 12; i++) { const a = i / 12 * Math.PI * 2; g.beginPath(); g.arc(150 + Math.cos(a) * 60, 136 + Math.sin(a) * 60, 6, 0, 7); g.fill(); }
-  g.fillStyle = 'rgba(255,255,255,.55)'; g.fillRect(250, 0, 14, 272);
-  NOTE_TEX = new THREE.CanvasTexture(c); NOTE_TEX.colorSpace = THREE.SRGBColorSpace; NOTE_TEX.anisotropy = 4;
-  return NOTE_TEX;
+// ---------------- €20 note (canvas textures, both sides) ----------------
+// A €20 in the style of the Europa series: blue, gothic windows on the front, a gothic bridge on the back, the ring of
+// stars, a silver hologram stripe, fine guilloche lines, serial number. Drawn here, so it's ours (no photo of money).
+let NOTE = null;
+function noteSide(back) {
+  const W = 1064, H = 576, c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d');
+  let sd = back ? 91 : 17; const R = () => (sd = sd * 16807 % 2147483647) / 2147483647;
+  // paper: blue fading to grey-green, darker at the right
+  let gr = g.createLinearGradient(0, 0, W, H); gr.addColorStop(0, '#c9dbe9'); gr.addColorStop(0.35, '#8fb4d8'); gr.addColorStop(0.7, '#5f8fc4'); gr.addColorStop(1, '#3f6aa6');
+  g.fillStyle = gr; g.fillRect(0, 0, W, H);
+  // guilloche: interference rosettes and wavy fine lines
+  g.lineWidth = 1; for (let k = 0; k < 90; k++) { g.strokeStyle = `rgba(${k % 2 ? '255,255,255' : '30,60,120'},${0.10 + 0.08 * (k % 3)})`; g.beginPath();
+    for (let x = 0; x <= W; x += 6) { const y = H * 0.5 + (k - 45) * 6.5 + Math.sin(x * 0.012 + k * 0.4) * 22 + Math.sin(x * 0.031 + k) * 6; x ? g.lineTo(x, y) : g.moveTo(x, y); } g.stroke(); }
+  const ros = (cx, cy, r0, n, col) => { g.strokeStyle = col; for (let k = 0; k < n; k++) { g.beginPath();
+    for (let a = 0; a <= Math.PI * 2 + 0.01; a += 0.02) { const r = r0 * (0.7 + 0.3 * Math.cos(a * 9 + k * 0.35)); const x = cx + Math.cos(a) * r, y = cy + Math.sin(a) * r; a ? g.lineTo(x, y) : g.moveTo(x, y); } g.stroke(); } };
+  // the picture: three gothic windows (front) or a gothic bridge (back), in deep blue line-work
+  g.save(); g.translate(back ? 560 : 520, 300);
+  const ink = 'rgba(18,40,92,.82)', inkL = 'rgba(18,40,92,.35)';
+  if (!back) {
+    for (const [ox, sc] of [[-150, 0.8], [0, 1], [150, 0.8]]) { g.save(); g.translate(ox, 0); g.scale(sc, sc);
+      g.fillStyle = 'rgba(25,55,115,.30)'; g.beginPath(); g.moveTo(-60, 170); g.lineTo(-60, -40); g.quadraticCurveTo(-60, -150, 0, -200); g.quadraticCurveTo(60, -150, 60, -40); g.lineTo(60, 170); g.closePath(); g.fill();
+      g.strokeStyle = ink; g.lineWidth = 5; g.stroke();
+      g.lineWidth = 2.5; g.beginPath(); g.moveTo(0, -200); g.lineTo(0, 170); g.moveTo(-60, 40); g.lineTo(60, 40); g.stroke();
+      for (const dx of [-30, 30]) { g.beginPath(); g.moveTo(dx - 26, 40); g.lineTo(dx - 26, -50); g.quadraticCurveTo(dx - 26, -95, dx, -115); g.quadraticCurveTo(dx + 26, -95, dx + 26, -50); g.lineTo(dx + 26, 40); g.stroke(); }
+      g.beginPath(); g.arc(0, -140, 22, 0, Math.PI * 2); g.stroke(); for (let a = 0; a < 6; a++) { g.beginPath(); g.arc(Math.cos(a) * 11, -140 + Math.sin(a) * 11, 10, 0, 7); g.stroke(); }
+      for (let y = 60; y < 170; y += 14) { g.strokeStyle = inkL; g.beginPath(); g.moveTo(-56, y); g.lineTo(56, y); g.stroke(); }
+      g.restore(); }
+  } else {
+    g.strokeStyle = ink; g.lineWidth = 5; g.fillStyle = 'rgba(25,55,115,.28)';
+    g.beginPath(); g.moveTo(-330, 60); for (let k = 0; k < 4; k++) { const x = -330 + k * 165; g.lineTo(x + 20, 60); g.quadraticCurveTo(x + 82, -40, x + 145, 60); } g.lineTo(330, 60); g.lineTo(330, 0); g.lineTo(-330, 0); g.closePath();
+    g.fillRect(-330, -30, 660, 30); g.strokeRect(-330, -30, 660, 30);
+    g.beginPath(); for (let k = 0; k < 4; k++) { const x = -330 + k * 165; g.moveTo(x + 20, 60); g.quadraticCurveTo(x + 82, -40, x + 145, 60); } g.stroke();
+    g.lineWidth = 2; g.strokeStyle = inkL; for (let y = 80; y < 200; y += 10) { g.beginPath(); for (let x = -340; x <= 340; x += 10) g.lineTo(x, y + Math.sin(x * 0.05 + y) * 3); g.stroke(); }
+    g.font = 'bold 44px Georgia, serif'; g.fillStyle = 'rgba(18,40,92,.18)'; g.fillText('', 0, 0);
+  }
+  g.restore();
+  ros(back ? 860 : 210, 290, 120, 26, 'rgba(255,255,255,.22)');
+  // white watermark field
+  const wx = back ? 70 : 860, wg = g.createRadialGradient(wx + 70, 290, 10, wx + 70, 290, 140); wg.addColorStop(0, 'rgba(255,255,255,.85)'); wg.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = wg; g.fillRect(wx - 80, 120, 300, 340);
+  // ring of 12 stars
+  const star = (x, y, r) => { g.beginPath(); for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, rr = i % 2 ? r * 0.42 : r; g.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr); } g.closePath(); g.fill(); };
+  g.fillStyle = '#f2cf3a'; const sx = back ? 950 : 110, sy = 95; for (let i = 0; i < 12; i++) { const a = i / 12 * Math.PI * 2; star(sx + Math.cos(a) * 46, sy + Math.sin(a) * 46, 10); }
+  // value numerals and words
+  g.fillStyle = '#0f2a66'; g.font = 'bold 150px Georgia, serif'; g.textAlign = back ? 'right' : 'left';
+  g.fillText('20', back ? W - 40 : 40, H - 40); g.font = 'bold 86px Georgia, serif'; g.fillText('20', back ? 250 : W - 250, 110);
+  g.textAlign = 'left'; g.font = 'italic bold 44px Georgia, serif'; g.fillStyle = 'rgba(15,42,102,.9)';
+  if (!back) { g.fillText('EURO', 300, 520); g.font = 'italic 30px Georgia, serif'; g.fillText('EYPΩ  ЕВРО', 450, 518); g.font = '22px Georgia, serif'; g.fillText('BCE ECB EZB EKP EKT', 300, 70); }
+  else { g.fillText('EURO', 420, 110); g.font = '30px "Courier New", monospace'; g.fillStyle = '#7a1420'; g.fillText('SA' + String(Math.floor(R() * 1e10)).padStart(10, '0'), 330, 545); }
+  if (!back) { g.font = '30px "Courier New", monospace'; g.fillStyle = '#7a1420'; g.fillText('SA' + String(4127730415).padStart(10, '0'), 640, 560); }
+  // silver hologram stripe (front) / security thread (back)
+  if (!back) { const hg = g.createLinearGradient(760, 0, 830, H); ['#dfe6ee', '#a9c7f0', '#f4d6f0', '#c9f0dc', '#e7edf5', '#b7c7e8', '#f5f1d4'].forEach((col, i, a) => hg.addColorStop(i / (a.length - 1), col));
+    g.fillStyle = hg; g.fillRect(770, 0, 58, H); g.strokeStyle = 'rgba(255,255,255,.7)'; g.lineWidth = 1.5; for (let y = 20; y < H; y += 60) { g.beginPath(); g.arc(799, y, 16, 0, 7); g.stroke(); g.font = 'bold 16px Georgia'; g.fillStyle = 'rgba(80,90,120,.7)'; g.fillText('20', 789, y + 6); } }
+  else { g.fillStyle = 'rgba(30,30,40,.55)'; for (let y = 0; y < H; y += 18) g.fillRect(300, y, 5, 10); }
+  // paper grain + soft wear
+  const im = g.getImageData(0, 0, W, H), d = im.data; for (let i = 0; i < d.length; i += 4) { const n = (R() - 0.5) * 14; d[i] += n; d[i + 1] += n; d[i + 2] += n; } g.putImageData(im, 0, 0);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
+}
+function noteMats() {
+  if (NOTE) return NOTE;
+  const paper = {roughness: 0.78, sheen: 0.25, sheenRoughness: 0.8, sheenColor: new THREE.Color('#dfe9f5')};
+  NOTE = [new THREE.MeshPhysicalMaterial({map: noteSide(false), ...paper, side: THREE.FrontSide}), new THREE.MeshPhysicalMaterial({map: noteSide(true), ...paper, side: THREE.FrontSide})];
+  return NOTE;
 }
 export function euroNote() {
-  const m = new THREE.Mesh(new THREE.PlaneGeometry(0.133, 0.072), new THREE.MeshStandardMaterial({map: noteTex(), roughness: 0.7, side: THREE.DoubleSide}));
-  m.castShadow = true; return m;
+  // 133 x 72 mm, a little bowed and with a soft fold, like a note that has been in a pocket
+  const geo = new THREE.PlaneGeometry(0.133, 0.072, 24, 8), p = geo.attributes.position;
+  for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i); p.setZ(i, 0.0035 * Math.cos(x / 0.133 * Math.PI) + 0.0025 * Math.abs(x) / 0.066 - 0.002 * Math.sin(y / 0.072 * Math.PI) * x / 0.066); }
+  geo.computeVertexNormals();
+  const [front, back] = noteMats(), g = new THREE.Group();
+  const a = new THREE.Mesh(geo, front), b = new THREE.Mesh(geo, back);         // back print on the back faces (texture flipped so it reads right)
+  back.side = THREE.BackSide; back.map.wrapS = THREE.RepeatWrapping; back.map.repeat.x = -1; back.map.offset.x = 1;
+  g.add(a, b); g.traverse(m => { if (m.isMesh) m.castShadow = true; }); return g;
+}
+
+// ---------------- nylon fabric for the backpack (procedural: weave + ripstop grid, wear) ----------------
+let FAB = null;
+function fabricMaps() {
+  if (FAB) return FAB;
+  const N = 512, h = new Float32Array(N * N); let sd = 5; const R = () => (sd = sd * 16807 % 2147483647) / 2147483647;
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const tw = Math.sin((x + y) * Math.PI / 4) * 0.35 + Math.sin(x * Math.PI / 2) * 0.15 * (y % 4 < 2) + Math.sin(y * Math.PI / 2) * 0.15 * (y % 4 >= 2);   // fine twill
+    const rip = (x % 32 < 2 || y % 32 < 2) ? 0.9 : 0;           // ripstop grid
+    h[y * N + x] = tw + rip + (R() - 0.5) * 0.12; }
+  const nc = document.createElement('canvas'); nc.width = nc.height = N; const ng = nc.getContext('2d'), ni = ng.createImageData(N, N);
+  const ac = document.createElement('canvas'); ac.width = ac.height = N; const ag = ac.getContext('2d'), ai = ag.createImageData(N, N);
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { const i = y * N + x, l = h[y * N + (x + N - 1) % N], r = h[y * N + (x + 1) % N], u = h[((y + N - 1) % N) * N + x], d = h[((y + 1) % N) * N + x];
+    let dx = (l - r) * 1.2, dy = (u - d) * 1.2, L = Math.hypot(dx, dy, 1); ni.data.set([(dx / L * 0.5 + 0.5) * 255, (dy / L * 0.5 + 0.5) * 255, (1 / L * 0.5 + 0.5) * 255, 255], i * 4);
+    const v = 222 + h[i] * 14 + Math.sin(x * 0.02) * Math.sin(y * 0.017) * 8; ai.data.set([v, v, v, 255], i * 4); }
+  ng.putImageData(ni, 0, 0); ag.putImageData(ai, 0, 0);
+  const nor = new THREE.CanvasTexture(nc), alb = new THREE.CanvasTexture(ac); alb.colorSpace = THREE.SRGBColorSpace;
+  for (const t of [nor, alb]) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(6, 6); t.anisotropy = 8; }
+  return (FAB = {nor, alb});
+}
+function nylon(color, shade) {
+  const {nor, alb} = fabricMaps(), c = new THREE.Color(color).multiplyScalar(shade);
+  return new THREE.MeshPhysicalMaterial({color: c, map: alb, normalMap: nor, normalScale: new THREE.Vector2(0.9, 0.9), roughness: 0.8,
+    sheen: 0.8, sheenRoughness: 0.45, sheenColor: c.clone().lerp(new THREE.Color('#ffffff'), 0.35), name: 'nylon'});
 }
 
 // ---------------- modelled props (glb, built by tools/make_backpack.py and tools/make_hand.py) ----------------
@@ -41,9 +121,20 @@ export function backpack(color = '#c2185b') {
     const g = new THREE.Group(), o = GLB.backpack.scene.clone(true), base = new THREE.Color(color);
     o.traverse(m => { if (!m.isMesh) return;
       const n = m.material.name;
-      if (n === 'Fabric' || n === 'FabricDark') { m.material = m.material.clone(); m.material.color.copy(base).multiplyScalar(n === 'Fabric' ? 1 : 0.5); } });
+      if (n === 'Fabric' || n === 'FabricDark') { const uv = m.geometry.attributes.uv; m.material = n === 'Fabric' ? nylon(base, 0.95) : nylon('#2a272d', 1);
+        if (!uv) m.material.map = m.material.normalMap = null; }   // two-tone: colour body, black bottom / pocket / trims
+      if (n === 'Webbing') m.material.roughness = 0.75;
+      if (n === 'Zip') { m.material.roughness = 0.25; m.material.metalness = 1; } });
     g.add(o);
-    const note = euroNote(); note.position.set(0.035, 0.232, 0.135); note.rotation.set(-0.35, 0, 0.14); g.add(note); g.userData.note = note;
+    // little extras: a fluffy pompom charm on the zip (pink, of course) and a woven brand tab
+    const charm = new THREE.Group(), ring = new THREE.Mesh(new THREE.TorusGeometry(0.009, 0.0018, 6, 16), new THREE.MeshStandardMaterial({color: '#d9d9de', metalness: 1, roughness: 0.25}));
+    charm.add(ring); const pom = new THREE.Mesh(new THREE.IcosahedronGeometry(0.022, 3), new THREE.MeshPhysicalMaterial({color: '#ffd1e6', roughness: 1, sheen: 1, sheenRoughness: 0.3, sheenColor: new THREE.Color('#ffffff')}));
+    const pp = pom.geometry.attributes.position; for (let i = 0; i < pp.count; i++) { const k = 1 + (Math.sin(i * 12.9898) * 43758.5453 % 1) * 0.25; pp.setXYZ(i, pp.getX(i) * k, pp.getY(i) * k, pp.getZ(i) * k); } pom.geometry.computeVertexNormals();
+    pom.position.y = -0.03; charm.add(pom); charm.position.set(0.12, 0.33, 0.07); charm.rotation.z = 0.25; g.add(charm);
+    const tab = new THREE.Mesh(new THREE.PlaneGeometry(0.045, 0.016), new THREE.MeshStandardMaterial({map: (() => { const c = document.createElement('canvas'); c.width = 180; c.height = 64; const x = c.getContext('2d');
+      x.fillStyle = '#16171b'; x.fillRect(0, 0, 180, 64); x.fillStyle = '#f4f4f4'; x.font = 'bold 34px Arial'; x.textAlign = 'center'; x.fillText('LASH', 90, 45); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; })(), roughness: 0.7}));
+    tab.position.set(0, 0.075, 0.137); tab.rotation.x = -0.12; g.add(tab);
+    const note = euroNote(); note.position.set(0.035, 0.248, 0.14); note.rotation.set(-0.3, 0, 0.16); g.add(note); g.userData.note = note;   // well out of the pocket
     return shadow(g);
   }
   const g = new THREE.Group(), base = new THREE.Color(color), dark = base.clone().multiplyScalar(0.55);

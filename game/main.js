@@ -156,6 +156,37 @@ const STAGES = [];
     STAGES.push({room: r, node: best[0], f: V3(best[1], 0, best[2])});
   }
 }
+// Real desks: where the room has proper desks, the stage IS one of them (you sit at it, the backpack is on it, he stands
+// behind it), instead of a game desk dropped into an aisle between the room's own desks. Rooms without one keep the
+// game desk, with any of the room's furniture it would overlap hidden.
+const FURN = [];
+{ const m4 = new THREE.Matrix4();
+  for (const l of G.layers) { const o = l.obj; if (l.kind !== 'furniture' || !o.isInstancedMesh) continue; if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
+    for (let k = 0; k < o.count; k++) { o.getMatrixAt(k, m4); m4.premultiply(o.matrixWorld); FURN.push({o, k, b: o.geometry.boundingBox.clone().applyMatrix4(m4)}); } } }
+const isTop = b => b.max.y - b.min.y <= 0.08 && Math.max(b.max.x - b.min.x, b.max.z - b.min.z) >= 0.5;
+const underTop = (x, z, y, skip, pad = 0.25) => FURN.some(e => e !== skip && isTop(e.b) && e.b.max.y > y + 0.55 && e.b.max.y < y + 1.1 &&
+  x > e.b.min.x - pad && x < e.b.max.x + pad && z > e.b.min.z - pad && z < e.b.max.z + pad);
+{
+  const want = /Lecture|Library|Group-work|Lab B|Buffet (east|west)/, best = new Map(), cell = nav.cell;
+  const node = (x, z, y) => nav.at(Math.round(x / cell), Math.round(z / cell), y, 0.3);
+  for (const e of FURN) { const b = e.b, sx = b.max.x - b.min.x, sz = b.max.z - b.min.z;
+    if (b.max.y - b.min.y > 0.08 || Math.max(sx, sz) < 1.0 || Math.max(sx, sz) > 2.4 || Math.min(sx, sz) < 0.5 || Math.min(sx, sz) > 1.1) continue;
+    const c = b.getCenter(V3()), n = nav.nearest(V3(c.x, c.y - 0.75, c.z), 2); if (n < 0) continue;
+    const r = nav.room[n], fy = nav.y[n], h = b.max.y - fy; if (r < 0 || nav.out[n] || !want.test(nav.rooms[r]) || h < 0.68 || h > 0.82) continue;
+    const depth = sx >= sz ? sz : sx;
+    for (const f of sx >= sz ? [V3(0, 0, 1), V3(0, 0, -1)] : [V3(1, 0, 0), V3(-1, 0, 0)]) {
+      const o = c.clone().addScaledVector(f, -(depth / 2 + 0.35)); o.y = fy;
+      const st = o.clone().addScaledVector(f, -0.6), ns = node(st.x, st.z, fy);
+      if (ns < 0 || nav.room[ns] !== r || underTop(o.x, o.z, fy, e, 0.1) || underTop(st.x, st.z, fy, e, 0.1)) continue;   // room to stand up behind you
+      let gd = -1;                                               // he stands across the desk - past the far side of the whole desk island
+      for (let t = depth / 2 + 0.7; t <= depth / 2 + 2.9 && gd < 0; t += 0.2) { const g = c.clone().addScaledVector(f, t), ng = node(g.x, g.z, fy);
+        if (ng >= 0 && nav.room[ng] === r && !underTop(g.x, g.z, fy, e, 0.3)) gd = t; }
+      if (gd < 0) continue;
+      let cx = 0, cz = 0, k = 0; for (let i = 0; i < nav.n; i += 7) if (nav.room[i] === r) { cx += nav.x[i]; cz += nav.z[i]; k++; }
+      const sc = (c.x - cx / k) ** 2 + (c.z - cz / k) ** 2;
+      if (!best.has(r) || sc < best.get(r).sc) best.set(r, {sc, st: {room: r, node: ns, f, o, real: {top: e, depth, h, gd}}}); } }
+  for (const [r, {st}] of best) { const i = STAGES.findIndex(s => s.room === r); if (i >= 0) STAGES[i] = st; else STAGES.push(st); }
+}
 // exits: open ground around the building, at least 2 m from any indoor floor
 const EXITS = [];
 {
@@ -250,17 +281,27 @@ const S = {phase: 'title', t0: 0, time: 0, money: false, stage: null, bag: null,
 window.FML = {S, nav, STAGES, EXITS, DOOR_GOALS, exitField, guard, setLights, snd};          // console / test hook
 
 function stagePose(st) {                                        // world positions of the stage pieces
-  const i = st.node, o = V3(nav.x[i], nav.y[i], nav.z[i]), f = st.f.clone(), r = V3(-f.z, 0, f.x);   // r = right of the seated player
+  const i = st.node, o = st.o ? st.o.clone() : V3(nav.x[i], nav.y[i], nav.z[i]), f = st.f.clone(), r = V3(-f.z, 0, f.x);   // r = right of the seated player
   const at = (side, fwd, up = 0) => o.clone().addScaledVector(r, side).addScaledVector(f, fwd).add(V3(0, up, 0));
-  return {o, f, r, at, yaw: Math.atan2(f.x, f.z)};
+  const depth = st.real ? st.real.depth : 0.8, top = st.real ? st.real.h : 0.757;   // near edge of the desk is always 0.35 m in front of you
+  return {o, f, r, at, yaw: Math.atan2(f.x, f.z), top, bagF: 0.35 + Math.min(0.63, depth * 0.62), guardF: st.real ? 0.35 + depth / 2 + st.real.gd : 1.85};
 }
 function setupRun() {
   STAGE.clear(); S.decoys = [];
   const st = S.stage = pick(STAGES), ps = S.pose = stagePose(st), col = S.bagCol = pick(BAGS);
-  const dk = P.desk(woodTex); dk.position.copy(ps.at(0, 0.75)); dk.rotation.y = ps.yaw; STAGE.add(dk);
-  const ch = P.chair(); ch.position.copy(ps.at(0, -0.05)); ch.rotation.y = ps.yaw; STAGE.add(ch);
-  const bag = S.bag = P.backpack(col[1]); bag.position.copy(ps.at(0.12, 0.98, 0.757)); bag.rotation.y = ps.yaw + Math.PI + 0.25; STAGE.add(bag);
-  guard.o.position.copy(ps.at(-0.05, 1.85)); guard.yaw = ps.yaw + Math.PI; guard.o.rotation.y = guard.yaw; guard.o.visible = true; guard.headYaw = 0;
+  // put back what the last run hid, then hide the room's own furniture where your chair, the guard and the backpack go
+  for (const h of S.hidden || []) { h.o.setMatrixAt(h.k, h.m); h.o.instanceMatrix.needsUpdate = true; } S.hidden = [];
+  const hide = test => { for (const e of FURN) if (e !== st.real?.top && test(e.b)) { const m = new THREE.Matrix4(); e.o.getMatrixAt(e.k, m);
+    S.hidden.push({o: e.o, k: e.k, m}); e.o.setMatrixAt(e.k, new THREE.Matrix4().makeScale(0, 0, 0)); e.o.instanceMatrix.needsUpdate = true; } };
+  const near = (b, p, rad, maxUp) => { const c = b.getCenter(V3()); return Math.hypot(c.x - p.x, c.z - p.z) < rad && b.max.y < ps.o.y + maxUp && b.max.y > ps.o.y - 0.3; };
+  const chP = ps.at(0, -0.05), gP = ps.at(-0.05, ps.guardF), bagP = ps.at(0.12, ps.bagF);
+  hide(b => near(b, chP, 0.55, 1.1) || near(b, gP, 0.5, 1.4) || (b.min.y > ps.o.y + ps.top - 0.03 && near(b, bagP, 0.35, ps.top + 0.6)));
+  if (!st.real) {                                                // no real desk here: the game's desk, and nothing of the room's inside it
+    const dc = ps.at(0, 0.75); hide(b => near(b, dc, 0.85, 1.2) && !(b.max.y - b.min.y > 1.5));
+    const dk = P.desk(woodTex); dk.position.copy(dc); dk.rotation.y = ps.yaw; STAGE.add(dk); }
+  const ch = P.chair(); ch.position.copy(chP); ch.rotation.y = ps.yaw; STAGE.add(ch);
+  const bag = S.bag = P.backpack(col[1]); bag.position.copy(ps.at(0.12, ps.bagF, ps.top)); bag.rotation.y = ps.yaw + Math.PI + 0.25; STAGE.add(bag);
+  guard.o.position.copy(gP); guard.yaw = ps.yaw + Math.PI; guard.o.rotation.y = guard.yaw; guard.o.visible = true; guard.headYaw = 0;
   guard.head.userData.housing.rotation.set(0, 0, 0); guard.eye.intensity = 0; guard.head.userData.irisM.emissiveIntensity = 0.6; guard.play('Idle_Loop', 0);
   // decoys: other colours, in other rooms, on the floor beside a chair spot
   const others = STAGES.filter(s => s.room !== st.room).sort(() => Math.random() - 0.5).slice(0, 7), cols = BAGS.filter(b => b !== col);
@@ -274,6 +315,11 @@ function setupRun() {
 // ---------------- flow ----------------
 const playBtn = $('#play');
 (async () => { for (let i = 0; i < 90 && window.SITE_REAL === undefined; i++) await new Promise(r => setTimeout(r, 500));
+  // Build the shaders for the blackout and alarm lighting now, behind the loading screen. Otherwise the GPU builds
+  // ~30 of them the moment the lights go out, which froze the game for a second or more right after grabbing the €20.
+  playBtn.textContent = 'Getting the lights ready…';
+  await new Promise(r => setTimeout(r, 30)); try { G.WT.prebuild?.(); } catch (e) { console.warn(e); }   // walls for the collision, built once
+  try { for (const m of ['dark', 'alarm', 'day']) { setLights(m); await G.renderer.compileAsync(scene, camera); } } catch (_) { setLights('day'); }
   playBtn.disabled = false; playBtn.textContent = 'Play'; })();
 playBtn.onclick = () => { snd.init(); snd.setScene('title'); setupRun(); brief(); };
 $('#go').onclick = () => { show('#brief', false); countdown(); };
@@ -336,7 +382,7 @@ addEventListener('mousemove', e => { if (S.phase === 'steal' && document.pointer
 function sitDown() {
   S.phase = 'sit'; W.on = false; W.hold = true; disp('#prompt', 'none'); hud(false);
   const ps = S.pose, from = camera.position.clone(), q0 = camera.quaternion.clone();
-  const eye = ps.at(0, -0.02, 1.2), look = ps.at(0, 1.7, 0.98);
+  const eye = ps.at(0, -0.02, 1.2), look = ps.at(0, ps.guardF - 0.15, 0.98);
   const m = new THREE.Matrix4().lookAt(eye, look, V3(0, 1, 0)), q1 = new THREE.Quaternion().setFromRotationMatrix(m);
   const hand = S.hand = P.hand(); scene.add(hand);
   S.steal = {prog: 0, susp: 0, mode: 'watch', t: 2.2, ly: 0, lp: 0, eye, look, q1, last: 0, fake: 0, hy: 0};
@@ -347,7 +393,7 @@ function sitDown() {
     if (k >= 1) { S.anim = null; S.phase = 'howto'; if (document.pointerLockElement) document.exitPointerLock(); show('#howto'); snd.setScene('tension'); } };
 }
 function placeHand(prog, tt) {
-  const ps = S.pose, h = S.hand, a = ps.at(0.17, 0.42, 0.8), b = ps.at(0.09, 0.84, 0.86);
+  const ps = S.pose, h = S.hand, a = ps.at(0.17, 0.42, ps.top + 0.04), b = ps.at(0.09, ps.bagF - 0.14, ps.top + 0.1);
   h.position.lerpVectors(a, b, prog); h.position.y += Math.sin(tt * 0.02) * 0.002 * (S.reach ? 1 : 0.3);
   h.rotation.set(0, ps.yaw + Math.PI + 0.12, 0); h.rotateX(-0.08);
   h.userData.curl(prog > 0.97 ? 0.9 : 0.15 + 0.1 * Math.sin(tt * 0.003));
