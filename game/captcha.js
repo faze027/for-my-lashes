@@ -33,6 +33,10 @@
 #hc .ic:hover{opacity:.9;background:#f1f1f1}
 #hc .vf{margin-left:auto;background:#4a90e2;color:#fff;border:0;border-radius:2px;padding:10px 22px;font:600 14px Roboto,Arial,sans-serif;text-transform:uppercase;cursor:pointer}
 #hc .vf:hover{background:#3b7dd8}
+#hc .wink{max-width:560px;padding:0 24px;text-align:center;font:600 26px/1.45 Roboto,Arial,sans-serif;color:#222;animation:hcin .4s ease-out}
+#hc .wink span{display:inline-block;animation:hcwink 1.2s ease-in-out .4s 2}
+@keyframes hcin{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+@keyframes hcwink{50%{transform:rotate(-12deg) scale(1.2)}}
 #hc.bye{transition:opacity .45s;opacity:0}
 #hc .tip{position:absolute;bottom:-26px;left:0;right:0;text-align:center;font-size:12px;color:#777;display:none}`;
   const st = document.createElement('style'); st.textContent = css; document.head.appendChild(st);
@@ -93,7 +97,13 @@
     if (v === ANSWER) {
       pop.classList.remove('on'); cb.classList.add('ok'); cb.setAttribute('aria-checked', 'true');
       sessionStorage.setItem('fml_human', '1');
-      setTimeout(() => { hc.classList.add('bye'); setTimeout(() => hc.remove(), 480); }, 700);
+      setTimeout(() => {                                   // the punchline, for 5 s, then into the game
+        $('.box').style.display = 'none';
+        const msg = document.createElement('div'); msg.className = 'wink';
+        msg.innerHTML = 'I know you\u2019re a human, I just wanted to see you typing it <span>\u{1F609}</span>';
+        hc.appendChild(msg);
+        setTimeout(() => { hc.classList.add('bye'); setTimeout(() => hc.remove(), 480); }, 5000);
+      }, 700);
     } else {
       err.textContent = v ? 'Please try again.' : 'Please type the text in the image.'; inp.value = ''; draw(); inp.focus();
     }
