@@ -9,6 +9,7 @@ const G = window.G3, {THREE, scene, camera, W, D} = G;
 const {Sound} = await import('./audio.js');
 const {Nav} = await import('./nav.js');
 const P = await import('./props.js');
+await P.preload();                                              // the modelled backpack + hand (assets/*.glb)
 const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
 const canvas = G.renderer.domElement;
 const snd = new Sound();

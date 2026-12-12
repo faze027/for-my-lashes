@@ -25,8 +25,27 @@ export function euroNote() {
   m.castShadow = true; return m;
 }
 
+// ---------------- modelled props (glb, built by tools/make_backpack.py and tools/make_hand.py) ----------------
+const GLB = {};
+const glbURL = n => new URL(`../assets/${n}.glb`, import.meta.url).href;
+export async function preload() {                  // call once before the first backpack() / hand()
+  const L = new window.G3.GLTFLoader();
+  await Promise.all(['backpack', 'hand'].map(async n => { try { GLB[n] = await L.loadAsync(glbURL(n)); } catch (e) { console.warn('[props] no', n, e); } }));
+}
+export async function loadBackpack(c) { if (!GLB.backpack) await preload(); return backpack(c); }
+export async function loadHand() { if (!GLB.hand) await preload(); return hand(); }
+
 // ---------------- backpack ----------------
 export function backpack(color = '#c2185b') {
+  if (GLB.backpack) {
+    const g = new THREE.Group(), o = GLB.backpack.scene.clone(true), base = new THREE.Color(color);
+    o.traverse(m => { if (!m.isMesh) return;
+      const n = m.material.name;
+      if (n === 'Fabric' || n === 'FabricDark') { m.material = m.material.clone(); m.material.color.copy(base).multiplyScalar(n === 'Fabric' ? 1 : 0.5); } });
+    g.add(o);
+    const note = euroNote(); note.position.set(0.035, 0.232, 0.135); note.rotation.set(-0.35, 0, 0.14); g.add(note); g.userData.note = note;
+    return shadow(g);
+  }
   const g = new THREE.Group(), base = new THREE.Color(color), dark = base.clone().multiplyScalar(0.55);
   const fab = std(base, 0.92), fab2 = std(dark, 0.9), trim = std('#1b1d22', 0.6), zip = std('#c9c9c9', 0.35, 0.8);
   const body = new THREE.Mesh(new RoundedBoxGeometry(0.31, 0.42, 0.17, 4, 0.065), fab); body.position.y = 0.21; g.add(body);
@@ -80,6 +99,7 @@ export function chair() {
 
 // ---------------- first-person hand (your right hand, reaching) ----------------
 export function hand(skin = '#c99a7a', sleeve = '#3b2f4a') {
+  if (GLB.hand) return realHand(sleeve);
   const g = new THREE.Group(), sk = std(skin, 0.6, 0, {}), sl = std(sleeve, 0.95);
   const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.05, 0.5, 16), sl); arm.rotation.x = Math.PI / 2; arm.position.z = 0.3; g.add(arm);
   const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.044, 0.044, 0.04, 16), std(sleeve, 0.9)); cuff.rotation.x = Math.PI / 2; cuff.position.z = 0.06; g.add(cuff);
@@ -97,6 +117,44 @@ export function hand(skin = '#c99a7a', sleeve = '#3b2f4a') {
   const th = new THREE.Group(); th.position.set(-0.045, -0.004, -0.03); th.rotation.set(0, 0.7, 0.3); g.add(th);
   const t1 = new THREE.Mesh(new THREE.CapsuleGeometry(0.011, 0.04, 4, 8), sk); t1.rotation.x = Math.PI / 2; t1.position.z = -0.03; th.add(t1);
   g.userData = {fingers, th, curl(c) { for (const {f, k} of fingers) { f.rotation.x = -0.25 - 0.9 * c; k.rotation.x = -0.3 - 1.1 * c; } th.rotation.y = 0.7 - 0.6 * c; }};
+  g.userData.curl(0.15);
+  return shadow(g);
+}
+
+// realistic hand (CC0 Quaternius body, tools/make_hand.py): re-oriented so the wrist is at the origin, fingers point -Z and the
+// back of the hand faces +Y (same frame as the old hand), finger bones curled about the hand's side axis.
+function realHand(sleeve) {
+  const T = THREE, src = GLB.hand.scene, o = window.G3.SkeletonUtils.clone(src);
+  o.updateMatrixWorld(true);
+  const bone = n => { let b = null; o.traverse(x => { if (x.isBone && x.name === n) b = x; }); return b; };
+  const wp = n => bone(n).getWorldPosition(new T.Vector3());
+  const wrist = wp('hand_r'), f = wp('middle_01_r').sub(wrist).normalize(), sd = wp('pinky_01_r').sub(wp('index_01_r')).normalize();
+  const Z = f.clone().negate(), X = sd.sub(Z.clone().multiplyScalar(sd.dot(Z))).normalize(), Y = new T.Vector3().crossVectors(Z, X);
+  const M = new T.Matrix4().makeBasis(X, Y, Z), q = new T.Quaternion().setFromRotationMatrix(M).invert();
+  const inner = new T.Group(); inner.add(o); inner.quaternion.copy(q); inner.position.copy(wrist.clone().applyQuaternion(q).negate());
+  const g = new T.Group(); g.add(inner); g.updateMatrixWorld(true);
+  o.traverse(m => { if (m.isMesh) { m.frustumCulled = false; m.material = m.material.clone(); m.material.roughness = 0.55; } });
+  // sleeve over the forearm
+  const sl = std(sleeve, 0.95);
+  const elbow = g.worldToLocal(wp('lowerarm_r')), d = elbow.clone().normalize(), up = new T.Quaternion().setFromUnitVectors(new T.Vector3(0, 1, 0), d);
+  const arm = new T.Mesh(new T.CylinderGeometry(0.05, 0.058, 0.5, 20), sl); arm.quaternion.copy(up); arm.position.copy(d).multiplyScalar(0.075 + 0.25); g.add(arm);
+  const cuff = new T.Mesh(new T.TorusGeometry(0.05, 0.009, 8, 20), std(sleeve, 0.9)); cuff.quaternion.copy(up).multiply(new T.Quaternion().setFromAxisAngle(new T.Vector3(1, 0, 0), Math.PI / 2));
+  cuff.position.copy(d).multiplyScalar(0.075); g.add(cuff);
+  // curl: each finger joint turns about the hand's side axis (g's +X), expressed in that bone's parent space
+  const joints = [];
+  const axisW = new T.Vector3(1, 0, 0).applyQuaternion(g.getWorldQuaternion(new T.Quaternion()));
+  for (const fn of ['index', 'middle', 'ring', 'pinky', 'thumb']) for (const k of [1, 2, 3]) {
+    const b = bone(`${fn}_0${k}_r`); if (!b) continue;
+    const pq = b.parent.getWorldQuaternion(new T.Quaternion()).invert();
+    joints.push({b, rest: b.quaternion.clone(), ax: axisW.clone().applyQuaternion(pq).normalize(), thumb: fn === 'thumb', k,
+      spread: {index: -0.04, middle: 0, ring: 0.05, pinky: 0.1}[fn] || 0});
+  }
+  const tmp = new T.Quaternion();
+  g.userData = {curl(c) {
+    for (const j of joints) {
+      const ang = j.thumb ? -(0.15 + 0.5 * c) * (j.k === 1 ? 0.4 : 1) : -[0, 0.2 + 1.0 * c, 0.25 + 1.15 * c, 0.15 + 0.8 * c][j.k] - j.spread * c;
+      j.b.quaternion.copy(j.rest).premultiply(tmp.setFromAxisAngle(j.ax, ang));   // turn about the side axis, in the parent's space
+    } }};
   g.userData.curl(0.15);
   return shadow(g);
 }
