@@ -1,0 +1,522 @@
+// FOR MY LASHES - a first-person heist + chase in the UBT Faculty of Architecture building (Lipjan).
+// Flow: title -> briefing + 3-2-1 -> find the backpack (directions top-right) -> sit down -> steal the €20 while the
+// camera-head guard isn't looking (red light / green light) -> lights cut, flashlight on, something starts 15 seconds
+// behind you -> get out of the building. Caught stealing: alarm, he chases you, you can only survive.
+// Caught in the chase: you get beaten up (first person) and lose.
+
+while (!window.G3) await new Promise(r => setTimeout(r, 100));
+const G = window.G3, {THREE, scene, camera, W, D} = G;
+const {Sound} = await import('./audio.js');
+const {Nav} = await import('./nav.js');
+const P = await import('./props.js');
+const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
+const canvas = G.renderer.domElement;
+const snd = new Sound();
+const lockMouse = () => { try { const p = canvas.requestPointerLock(); if (p && p.catch) p.catch(() => {}); } catch (_) {} };
+const rnd = (a, b) => a + Math.random() * (b - a);
+const pick = a => a[Math.floor(Math.random() * a.length)];
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const wrapA = a => { while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI) a += 2 * Math.PI; return a; };
+
+// ---------------- tuning ----------------
+const WALK = 3.3, SPRINT = 5.5, STAM = 4.5, REGEN = 0.45;        // m/s, seconds of sprint, refill per second
+const CH_V0 = 4.2, CH_ACC = 0.1, CH_VMAX = 6.4;                  // chaser speed: starts at 4.2 m/s, gains 0.1 m/s every second
+const AL_V0 = 3.8, AL_WAIT = 4.0;                                // caught stealing: he starts beside you, after 4 s, a bit slower
+const HEAD_START = 15;                                           // seconds between you and it when the lights go out
+const REACH_TIME = 4.6;                                          // seconds of holding to reach the bag
+const BAGS = [['PINK', '#e0388f'], ['RED', '#c62828'], ['YELLOW', '#f2c230'], ['GREEN', '#2e9d58'], ['PURPLE', '#6a3fb5'], ['ORANGE', '#ef7a1a'], ['TEAL', '#13a3a8']];
+
+// ---------------- HUD + screens ----------------
+document.head.insertAdjacentHTML('beforeend', `<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@1,700;1,900&family=Inter:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+#fml{position:fixed;inset:0;pointer-events:none;font-family:Inter,system-ui,sans-serif;color:#fff;z-index:10;user-select:none}
+#fml .scr{position:absolute;inset:0;display:none;align-items:center;justify-content:center;flex-direction:column;pointer-events:auto;text-align:center}
+#fml .scr.on{display:flex}
+#title{background:radial-gradient(ellipse at 50% 60%,rgba(20,4,12,.25),rgba(5,2,6,.92) 75%)}
+.logo{font-family:'Playfair Display',Georgia,serif;font-style:italic;font-weight:900;font-size:clamp(54px,9vw,128px);line-height:1.05;padding:0 .12em .1em;letter-spacing:-.02em;
+  background:linear-gradient(180deg,#fff 0%,#ffd6e8 55%,#ff4f9a 100%);-webkit-background-clip:text;background-clip:text;color:transparent;filter:drop-shadow(0 6px 28px rgba(255,40,130,.35))}
+.lash{width:min(420px,60vw);height:48px;margin:6px auto 0;display:block}
+.tag{margin-top:18px;font-size:15px;letter-spacing:.32em;text-transform:uppercase;color:#ff9cc6;font-weight:600}
+.blurb{max-width:560px;margin:26px auto 0;font-size:16px;line-height:1.6;color:#e9dfe6}
+.btnp{margin-top:30px;pointer-events:auto;cursor:pointer;border:0;border-radius:999px;padding:16px 46px;font:800 16px Inter,sans-serif;letter-spacing:.2em;text-transform:uppercase;
+  color:#14040b;background:linear-gradient(180deg,#ff8fc0,#ff3d8f);box-shadow:0 10px 40px rgba(255,61,143,.45),inset 0 1px 0 rgba(255,255,255,.6);transition:transform .15s}
+.btnp:hover{transform:translateY(-2px) scale(1.03)}.btnp:disabled{opacity:.45;cursor:wait;transform:none}
+.keys{margin-top:26px;display:flex;gap:18px;flex-wrap:wrap;justify-content:center;font-size:12.5px;color:#cbbfc7}
+.keys b{display:inline-block;min-width:22px;padding:3px 7px;margin-right:6px;border:1px solid rgba(255,255,255,.35);border-radius:6px;color:#fff;font-weight:600}
+#brief{background:rgba(4,2,5,.72)}
+.card{max-width:520px;padding:34px 38px;border-radius:18px;background:rgba(18,10,16,.92);border:1px solid rgba(255,120,180,.25);box-shadow:0 30px 80px rgba(0,0,0,.6);text-align:left}
+.card h2{margin:0 0 6px;font:900 italic 34px 'Playfair Display',Georgia,serif;color:#ffd0e4}.card p{margin:12px 0;line-height:1.6;color:#eadde4;font-size:15.5px}
+.card .bag{display:inline-block;padding:1px 10px;border-radius:6px;font-weight:800;color:#111}
+.card small{color:#b9a9b3}
+#big{position:absolute;left:0;right:0;top:38%;text-align:center;font:900 italic clamp(40px,7vw,96px) 'Playfair Display',Georgia,serif;text-shadow:0 8px 40px rgba(0,0,0,.7);opacity:0;transition:opacity .25s}
+#big small{display:block;font:600 18px Inter,sans-serif;letter-spacing:.2em;text-transform:uppercase;margin-top:12px;color:#ffc1d9}
+#tl{position:absolute;left:22px;top:18px;display:none}
+#tl .t{font:800 30px Inter,sans-serif;font-variant-numeric:tabular-nums;letter-spacing:.02em;text-shadow:0 2px 10px rgba(0,0,0,.6)}
+#tl .o{margin-top:4px;font-size:14px;color:#f3e6ee;text-shadow:0 1px 6px rgba(0,0,0,.8);max-width:340px}
+#dir{position:absolute;right:20px;top:18px;width:250px;padding:14px 16px 14px;border-radius:16px;background:rgba(10,8,12,.62);backdrop-filter:blur(6px);border:1px solid rgba(255,255,255,.12);display:none}
+#dir .row{display:flex;align-items:center;gap:14px}#dir svg{width:58px;height:58px;flex:none;transition:transform .15s linear}
+#dir .i{font:800 19px Inter,sans-serif;line-height:1.15}#dir .d{margin-top:3px;font-size:13px;color:#d5c8d0}
+#dir .to{margin-top:10px;padding-top:9px;border-top:1px solid rgba(255,255,255,.12);font-size:12px;color:#c4b5be;letter-spacing:.04em}
+#prompt{position:absolute;left:50%;bottom:16%;transform:translateX(-50%);padding:10px 18px;border-radius:12px;background:rgba(10,8,12,.7);font-size:16px;display:none}
+#prompt b{border:1px solid #fff8;border-radius:6px;padding:1px 8px;margin:0 3px}
+#stam{position:absolute;left:50%;bottom:28px;transform:translateX(-50%);width:240px;height:6px;border-radius:9px;background:rgba(255,255,255,.18);display:none;overflow:hidden}
+#stam i{display:block;height:100%;width:100%;background:linear-gradient(90deg,#ff6aa8,#fff);border-radius:9px}
+#near{position:absolute;left:50%;bottom:44px;transform:translateX(-50%);font:700 13px Inter,sans-serif;letter-spacing:.18em;text-transform:uppercase;color:#ff9fa0;display:none;text-shadow:0 1px 8px #000}
+#xh{position:absolute;left:50%;top:50%;width:5px;height:5px;margin:-2.5px;border-radius:50%;background:#fff;opacity:.75;box-shadow:0 0 0 1px #0007;display:none}
+#rec{position:absolute;left:50%;top:22px;transform:translateX(-50%);display:none;text-align:center}
+#rec .l{font:800 15px Inter,sans-serif;letter-spacing:.3em;padding:6px 14px;border-radius:8px;background:rgba(0,0,0,.55)}
+#rec .bar{margin:10px auto 0;width:300px;height:8px;border-radius:9px;background:rgba(255,255,255,.18);overflow:hidden}
+#rec .bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,#7cf2b5,#fff)}
+#rec .sus{margin:6px auto 0;width:300px;height:4px;border-radius:9px;background:rgba(255,255,255,.1);overflow:hidden}#rec .sus i{display:block;height:100%;width:0;background:#ff3b3b}
+#rec .h{margin-top:8px;font-size:13px;color:#e6d8e0;text-shadow:0 1px 6px #000}
+#fx{position:absolute;inset:0;pointer-events:none}
+#vig{position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse at center,transparent 45%,rgba(120,0,10,.85) 100%);opacity:0}
+#black{position:absolute;inset:0;background:#000;opacity:0;pointer-events:none}
+#end .card{text-align:center}#end h1{margin:0;font:900 italic clamp(40px,6vw,72px) 'Playfair Display',Georgia,serif;line-height:1}
+#end .sub{margin-top:14px;font-size:17px;color:#eadde4}#end .stats{margin-top:18px;font-size:14px;color:#bfb0b9}
+#pause{background:rgba(0,0,0,.55)}#pause h2{font:900 italic 44px 'Playfair Display',serif;margin:0}
+#mute{position:absolute;right:22px;bottom:18px;font-size:12px;color:#cdbfc8;display:none}
+</style>`);
+const ui = document.createElement('div'); ui.id = 'fml';
+ui.innerHTML = `
+<div id="fx"><div id="vig"></div><div id="black"></div></div>
+<div id="tl"><div class="t">0:00</div><div class="o"></div></div>
+<div id="dir"><div class="row"><svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="30" fill="rgba(255,255,255,.08)" stroke="rgba(255,255,255,.25)"/><path id="arw" d="M32 12 L46 36 L36 33 L36 52 L28 52 L28 33 L18 36 Z" fill="#fff"/></svg>
+  <div><div class="i">Move forward</div><div class="d"></div></div></div><div class="to"></div></div>
+<div id="prompt"></div><div id="xh"></div><div id="stam"><i></i></div><div id="near"></div>
+<div id="rec"><div class="l">● REC</div><div class="bar"><i></i></div><div class="sus"><i></i></div><div class="h">Hold <b>mouse</b> or <b>Space</b> to reach · let go when he looks at you</div></div>
+<div id="big"></div><div id="mute">M - music on/off</div>
+<div class="scr on" id="title">
+  <div class="logo">For My Lashes</div>
+  <svg class="lash" viewBox="0 0 420 48"><path d="M20 10 Q210 70 400 10" fill="none" stroke="#ff7fb6" stroke-width="3"/>
+  ${Array.from({length: 23}, (_, i) => { const x = 40 + i * 15.5, t = (x - 20) / 380, y = 10 + 4 * 30 * t * (1 - t) * 1.0; const a = (t - 0.5) * 0.9;
+    return `<path d="M${x} ${y} q ${Math.sin(a) * 8} 14 ${Math.sin(a) * 18 + (t - .5) * 10} 22" fill="none" stroke="#ff7fb6" stroke-width="2.2" stroke-linecap="round"/>`; }).join('')}</svg>
+  <div class="tag">a heist. a blackout. a chase.</div>
+  <div class="blurb">Your lash appointment is tonight and you're exactly €20 short. Somewhere in the Faculty of Architecture there's a backpack with a €20 note in the front pocket. It's guarded by a man with a CCTV camera for a head.</div>
+  <button class="btnp" id="play" disabled>Loading the building…</button>
+  <div class="keys"><span><b>W A S D</b>move</span><span><b>Mouse</b>look</span><span><b>Shift</b>sprint</span><span><b>E</b>sit / interact</span><span><b>Space</b> / <b>Click</b>reach</span><span><b>M</b>music</span></div>
+</div>
+<div class="scr" id="brief"><div class="card"><h2>The job</h2><div id="briefTxt"></div><button class="btnp" id="go">I'm ready</button></div></div>
+<div class="scr" id="pause"><h2>Paused</h2><button class="btnp" id="resume">Resume</button></div>
+<div class="scr" id="end"><div class="card"><h1></h1><div class="sub"></div><div class="stats"></div><button class="btnp" id="again">Play again</button></div></div>`;
+document.body.appendChild(ui);
+const $ = s => ui.querySelector(s);
+const show = (id, on = true) => $(id).classList.toggle('on', on);
+const disp = (id, v) => { $(id).style.display = v; };
+function big(html, ms = 1400) { const b = $('#big'); b.innerHTML = html; b.style.opacity = 1; clearTimeout(big.t); if (ms) big.t = setTimeout(() => b.style.opacity = 0, ms); }
+
+// ---------------- data ----------------
+const nav = new Nav(await (await fetch('data/nav.json')).json());
+const roomName = i => i < 0 ? 'outside' : nav.rooms[i].replace(/ - [\d.]+ m²$/, '');
+const floorName = y => y < -1 ? 'basement' : y < 2.6 ? 'ground floor' : y < 6.5 ? '1st floor' : '2nd floor';
+// stages: in rooms with space, a 2.5 x 3.5 m clear block (player chair -> desk -> guard)
+const STAGES = [];
+{
+  const want = /Lecture|Library|Group-work|Lab B|Buffet (east|west)/, dirs = [[1, 0], [0, 1], [-1, 0], [0, -1]];
+  const byRoom = new Map();
+  for (let i = 0; i < nav.n; i++) { const r = nav.room[i]; if (r < 0 || nav.out[i] || !want.test(nav.rooms[r])) continue;
+    for (const [fx, fz] of dirs) { const rx = fz, rz = -fx; let ok = true;
+      for (let a = -2; a <= 2 && ok; a++) for (let b = -1; b <= 5 && ok; b++) {
+        const k = nav.at(nav.ix[i] + a * rx + b * fx, nav.iz[i] + a * rz + b * fz, nav.y[i], 0.1); if (k < 0 || nav.room[k] !== r) ok = false; }
+      if (ok) { if (!byRoom.has(r)) byRoom.set(r, []); byRoom.get(r).push([i, fx, fz]); } } }
+  for (const [r, cs] of byRoom) {                                // the candidate nearest the middle of the room's free floor
+    let cx = 0, cz = 0, n = 0; for (let i = 0; i < nav.n; i++) if (nav.room[i] === r) { cx += nav.x[i]; cz += nav.z[i]; n++; } cx /= n; cz /= n;
+    let best = null, bd = 1e9; for (const c of cs) { const [i, fx, fz] = c, mx = nav.x[i] + fx * 1.2, mz = nav.z[i] + fz * 1.2, d = (mx - cx) ** 2 + (mz - cz) ** 2; if (d < bd) { bd = d; best = c; } }
+    STAGES.push({room: r, node: best[0], f: V3(best[1], 0, best[2])});
+  }
+}
+// exits: open ground around the building, at least 2 m from any indoor floor
+const EXITS = [];
+{
+  const N = nav.n, ground = i => nav.out[i] && nav.y[i] > -0.6 && nav.y[i] < 0.45;
+  const d = new Int32Array(N).fill(-1), q = [];
+  for (let i = 0; i < N; i++) if (!ground(i)) { d[i] = 0; q.push(i); }
+  for (let h = 0; h < q.length; h++) { const a = q[h]; for (let s = 0; s < 4; s++) { const b = nav.adj[a * 4 + s]; if (b >= 0 && d[b] < 0) { d[b] = d[a] + 1; q.push(b); } } }
+  for (let i = 0; i < N; i++) if (ground(i) && d[i] >= 4) EXITS.push(i);
+}
+const exitField = nav.field(EXITS), isExit = new Uint8Array(nav.n); for (const i of EXITS) isExit[i] = 1;
+
+// ---------------- assets ----------------
+const loader = new G.GLTFLoader();
+const guardSrc = await loader.loadAsync('assets/guard.glb');
+const woodTex = new THREE.TextureLoader().load('tex_wood_panel.jpg', t => { t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; });
+const STAGE = new THREE.Group(); scene.add(STAGE);
+
+function makeGuard() {
+  const o = G.SkeletonUtils.clone(guardSrc.scene);
+  o.traverse(m => { if (!m.isMesh) return; m.castShadow = true; m.receiveShadow = true; m.frustumCulled = false;
+    const mats = Array.isArray(m.material) ? m.material : [m.material];
+    m.material = mats.map(x => { const c = x.clone(), n = x.name || '';
+      if (/^(Top|Sleeve)/.test(n)) { c.color.set('#24262b'); c.roughness = 0.72; }
+      else if (/^Trousers/.test(n)) { c.color.set('#1f2125'); c.roughness = 0.75; }
+      else if (/^Shoes/.test(n)) { c.color.set('#0b0b0c'); c.roughness = 0.3; }
+      return c; });
+    if (m.material.length === 1) m.material = m.material[0]; });
+  const mixer = new THREE.AnimationMixer(o), A = {};
+  for (const c of guardSrc.animations) A[c.name.replace(/\.\d+$/, '')] = mixer.clipAction(c);
+  const g = {o, mixer, A, cur: null, yaw: 0, headYaw: 0, head: null, light: null};
+  g.play = (name, fade = 0.25, once = false) => { const a = A[name]; if (!a || (g.cur === a && !once)) return a;
+    if (g.cur === a) { a.reset().play(); return a; }
+    a.reset(); a.setLoop(once ? THREE.LoopOnce : THREE.LoopRepeat); a.clampWhenFinished = once; a.enabled = true; a.setEffectiveWeight(1); a.play();
+    if (g.cur) g.cur.crossFadeTo(a, fade, false); g.cur = a; return a; };
+  g.play('Idle_Loop', 0); mixer.update(0); o.updateMatrixWorld(true);
+  let neck = null, spine = null; o.traverse(b => { if (b.isBone && /neck_01/i.test(b.name)) neck = b; if (b.isBone && /spine_03/i.test(b.name)) spine = b; });
+  // mount the camera head on the neck and the shirt + tie on the chest, in the rest pose (they follow the animation)
+  const nw = neck.getWorldPosition(V3(0, 0, 0));
+  const head = P.cameraHead(); head.position.copy(nw).add(V3(0, 0.035, 0.0)); head.scale.setScalar(1.12); o.add(head); head.updateMatrixWorld(true); neck.attach(head);
+  const tie = P.tie(); tie.position.copy(nw).add(V3(0, -0.025, 0.118)); tie.rotation.x = -0.12; o.add(tie); tie.updateMatrixWorld(true); spine.attach(tie);
+  const eye = new THREE.PointLight(0xff2020, 0, 5, 2); head.userData.housing.add(eye); eye.position.set(0, 0, 0.35);
+  g.head = head; g.eye = eye;
+  return g;
+}
+const guard = makeGuard(); guard.o.visible = false;
+
+// flashlight
+const flash = new THREE.SpotLight(0xfff0dc, 0, 34, 0.46, 0.5, 1.0); flash.castShadow = true; flash.shadow.mapSize.set(1024, 1024);
+flash.shadow.bias = -0.0004; flash.shadow.camera.near = 0.15; flash.shadow.camera.far = 32; scene.add(flash, flash.target);
+const fill = new THREE.PointLight(0xbfd0ff, 0, 7, 2); scene.add(fill);
+
+// ---------------- lights: day / dark / alarm ----------------
+const EMIS = [];                                                // every glowing material of the building (fittings, exit signs)
+scene.traverse(o => { if (!o.isMesh || STAGE === o.parent) return; for (const m of (Array.isArray(o.material) ? o.material : [o.material]))
+  if (m && m.emissive && m.emissiveIntensity > 0.2 && m.emissive.getHex() && !EMIS.find(e => e.m === m)) {
+    const c = m.emissive; EMIS.push({m, c: c.clone(), i: m.emissiveIntensity, exit: c.g > c.r * 1.3 && c.g > c.b * 1.1}); } });
+scene.add(guard.o);
+const DAY = {bg: scene.background, env: scene.environmentIntensity, sun: G.sun.intensity, hemi: G.hemi.intensity, hc: G.hemi.color.clone(), bloom: G.bloom.strength};
+let lightMode = 'day';
+function setLights(mode) {
+  lightMode = mode;
+  if (mode === 'day') {
+    W.dark = false; scene.background = DAY.bg; scene.fog = null; G.sun.intensity = DAY.sun; G.sun.castShadow = true; G.hemi.intensity = DAY.hemi; G.hemi.color.copy(DAY.hc);
+    G.bloom.strength = DAY.bloom; for (const e of EMIS) { e.m.emissive.copy(e.c); e.m.emissiveIntensity = e.i; } W.inT = 0; flash.intensity = 0; fill.intensity = 0; return;
+  }
+  W.dark = true; scene.background = new THREE.Color(mode === 'alarm' ? 0x0a0203 : 0x020306); scene.fog = new THREE.FogExp2(0x000000, mode === 'alarm' ? 0.035 : 0.05);
+  G.sun.intensity = 0; G.sun.castShadow = false; G.amb.intensity = 0; for (const r of G.RIG) r.intensity = 0;
+  scene.environment = G.roomEnv; scene.environmentIntensity = 0.012; G.hemi.color.set(mode === 'alarm' ? 0xff2a2a : 0x34456a); G.hemi.intensity = mode === 'alarm' ? 0.05 : 0.03;
+  G.bloom.strength = 0.55;
+  for (const e of EMIS) { if (e.exit) { e.m.emissive.copy(e.c); e.m.emissiveIntensity = e.i * 1.2; } else { e.m.emissiveIntensity = 0; if (mode === 'alarm') e.m.emissive.set(0xff1010); } }
+}
+function alarmPulse(t) {                                         // red emergency strobe
+  const k = Math.pow(Math.max(0, Math.sin(t * 0.0042)), 6);
+  G.hemi.intensity = 0.03 + 0.22 * k; for (const e of EMIS) if (!e.exit) e.m.emissiveIntensity = 1.6 * k;
+}
+
+// ---------------- run state ----------------
+const S = {phase: 'title', t0: 0, time: 0, money: false, stam: STAM, stage: null, bag: null, bagCol: null, decoys: [], field: null, chaser: null,
+  stepAcc: 0, dirT: 0, paused: false};
+window.FML = {S, nav, STAGES, EXITS, guard, setLights};          // console / test hook
+
+function stagePose(st) {                                        // world positions of the stage pieces
+  const i = st.node, o = V3(nav.x[i], nav.y[i], nav.z[i]), f = st.f.clone(), r = V3(-f.z, 0, f.x);   // r = right of the seated player
+  const at = (side, fwd, up = 0) => o.clone().addScaledVector(r, side).addScaledVector(f, fwd).add(V3(0, up, 0));
+  return {o, f, r, at, yaw: Math.atan2(f.x, f.z)};
+}
+function setupRun() {
+  STAGE.clear(); S.decoys = [];
+  const st = S.stage = pick(STAGES), ps = S.pose = stagePose(st), col = S.bagCol = pick(BAGS);
+  const dk = P.desk(woodTex); dk.position.copy(ps.at(0, 0.75)); dk.rotation.y = ps.yaw; STAGE.add(dk);
+  const ch = P.chair(); ch.position.copy(ps.at(0, -0.05)); ch.rotation.y = ps.yaw; STAGE.add(ch);
+  const bag = S.bag = P.backpack(col[1]); bag.position.copy(ps.at(0.12, 0.98, 0.757)); bag.rotation.y = ps.yaw + Math.PI + 0.25; STAGE.add(bag);
+  guard.o.position.copy(ps.at(-0.05, 1.85)); guard.yaw = ps.yaw + Math.PI; guard.o.rotation.y = guard.yaw; guard.o.visible = true; guard.headYaw = 0;
+  guard.head.userData.housing.rotation.set(0, 0, 0); guard.eye.intensity = 0; guard.head.userData.irisM.emissiveIntensity = 0.6; guard.play('Idle_Loop', 0);
+  // decoys: other colours, in other rooms, on the floor beside a chair spot
+  const others = STAGES.filter(s => s.room !== st.room).sort(() => Math.random() - 0.5).slice(0, 7), cols = BAGS.filter(b => b !== col);
+  for (const [k, s] of others.entries()) { const q = stagePose(s), b = P.backpack(cols[k % cols.length][1]); b.position.copy(q.at(0.5, 0.2)); b.rotation.set(0, q.yaw + rnd(-1, 1), 0); STAGE.add(b); S.decoys.push(b); }
+  // keep people away from the stage
+  for (const p of G.PPL) { const d = p.o.position.distanceTo(ps.o); p.hide = d < 5.5; }
+  S.field = nav.field([st.node]);
+  S.money = false; S.stam = STAM; S.time = 0; S.chaser = null; S.steal = null;
+}
+
+// ---------------- flow ----------------
+const playBtn = $('#play');
+(async () => { for (let i = 0; i < 90 && window.SITE_REAL === undefined; i++) await new Promise(r => setTimeout(r, 500));
+  playBtn.disabled = false; playBtn.textContent = 'Play'; })();
+playBtn.onclick = () => { snd.init(); snd.setScene('title'); setupRun(); brief(); };
+$('#go').onclick = () => { show('#brief', false); countdown(); };
+$('#again').onclick = () => { show('#end', false); reset(); setupRun(); brief(); };
+$('#resume').onclick = () => { lockMouse(); };
+
+function brief() {
+  show('#title', false); show('#brief');
+  const st = S.stage, y = nav.y[st.node], col = S.bagCol;
+  $('#briefTxt').innerHTML = `<p>There's a <span class="bag" style="background:${col[1]}">${col[0]}</span> backpack in <b>${roomName(st.room)}</b> (${floorName(y)}). €20 is sticking out of the front pocket.</p>
+    <p>It's guarded. When you get there, <b>sit down</b> and reach for it <b>only while he's looking away</b>. If he sees your hand move, the alarm goes off.</p>
+    <p>Follow the directions in the top right. Once you have the money, <b>get out of the building</b>.</p><p><small>Tip: Shift sprints, but your stamina runs out.</small></p>`;
+}
+function countdown() {
+  lockMouse();
+  G.startWalk({p: D.walk.p, z: 0.6, f: D.walk.f}); W.speed = 0; W.noPeople = false; S.phase = 'count';
+  show('#title', false); disp('#tl', 'block'); disp('#xh', 'block'); disp('#mute', 'block'); disp('#dir', 'block');
+  $('#tl .o').innerHTML = `Find the <b style="color:${S.bagCol[1]}">${S.bagCol[0]}</b> backpack · ${roomName(S.stage.room)}`;
+  snd.setScene('heist');
+  let n = 3; const tick = () => { if (n > 0) { big(String(n), 900); snd.beep(); n--; setTimeout(tick, 1000); }
+    else { big('GO', 800); snd.go(); S.phase = 'mission'; S.t0 = performance.now(); } };
+  tick();
+}
+function reset() {
+  setLights('day'); W.hold = false; W.noPeople = false; G.PEOPLE.visible = true; for (const p of G.PPL) p.hide = false;
+  guard.o.visible = false; guard.eye.intensity = 0; canvas.style.filter = ''; $('#black').style.opacity = 0; $('#vig').style.opacity = 0;
+  if (S.hand) { scene.remove(S.hand); S.hand = null; }
+}
+function hud(on) { for (const id of ['#tl', '#dir', '#xh']) disp(id, on ? 'block' : 'none'); }
+
+// pointer lock = playing; losing it pauses
+document.addEventListener('pointerlockchange', () => {
+  const locked = document.pointerLockElement === canvas;
+  if (!locked && ['mission', 'chase', 'steal', 'count'].includes(S.phase)) { S.paused = true; W.on = false; show('#pause'); }
+  if (locked && S.paused) { S.paused = false; show('#pause', false); if (S.phase !== 'steal') W.on = true; lastT = performance.now(); }
+});
+addEventListener('keydown', e => {
+  if (e.code === 'KeyM') { snd.setMuted(!snd.muted); }
+  if (e.code === 'KeyE' && S.phase === 'mission' && S.canSit) sitDown();
+  if (e.code === 'Space' && S.phase === 'steal') { S.reach = true; e.preventDefault(); }
+});
+addEventListener('keyup', e => { if (e.code === 'Space') S.reach = false; });
+addEventListener('mousedown', e => { if (S.phase === 'steal' && e.button === 0) S.reach = true; });
+addEventListener('mouseup', () => { S.reach = false; });
+addEventListener('mousemove', e => { if (S.phase === 'steal' && document.pointerLockElement === canvas && S.steal) {
+  S.steal.ly = clamp(S.steal.ly - e.movementX * 0.002, -0.5, 0.5); S.steal.lp = clamp(S.steal.lp - e.movementY * 0.002, -0.35, 0.3); } });
+
+// ---------------- the steal (red light / green light) ----------------
+function sitDown() {
+  S.phase = 'sit'; W.on = false; W.hold = true; disp('#prompt', 'none'); hud(false);
+  const ps = S.pose, from = camera.position.clone(), q0 = camera.quaternion.clone();
+  const eye = ps.at(0, -0.02, 1.2), look = ps.at(0, 1.7, 0.98);
+  const m = new THREE.Matrix4().lookAt(eye, look, V3(0, 1, 0)), q1 = new THREE.Quaternion().setFromRotationMatrix(m);
+  const hand = S.hand = P.hand(); scene.add(hand);
+  S.steal = {prog: 0, susp: 0, mode: 'watch', t: 2.2, ly: 0, lp: 0, eye, look, q1, last: 0, fake: 0, hy: 0};
+  placeHand(0, 0);
+  const t0 = performance.now();
+  S.anim = t => { const k = Math.min(1, (t - t0) / 1100), e = k * k * (3 - 2 * k);
+    camera.position.lerpVectors(from, eye, e); camera.quaternion.slerpQuaternions(q0, q1, e);
+    if (k >= 1) { S.anim = null; S.phase = 'steal'; disp('#rec', 'block'); snd.setScene('tension'); big('Don\'t get caught', 1300); } };
+}
+function placeHand(prog, tt) {
+  const ps = S.pose, h = S.hand, a = ps.at(0.17, 0.42, 0.8), b = ps.at(0.09, 0.84, 0.86);
+  h.position.lerpVectors(a, b, prog); h.position.y += Math.sin(tt * 0.02) * 0.002 * (S.reach ? 1 : 0.3);
+  h.rotation.set(0, ps.yaw + Math.PI + 0.12, 0); h.rotateX(-0.08);
+  h.userData.curl(prog > 0.97 ? 0.9 : 0.15 + 0.1 * Math.sin(tt * 0.003));
+}
+function updSteal(dt, t) {
+  const s = S.steal, h = guard.head.userData.housing;
+  // the guard's head: watch you -> turn away -> look away -> (servo whirr) turn back
+  s.t -= dt;
+  const away = s.side || 1;
+  if (s.mode === 'watch' && s.t <= 0) { s.mode = 'turnaway'; s.side = Math.random() < 0.5 ? -1 : 1; s.dur = 0.55; s.t = s.dur; snd.servo(0.5); }
+  else if (s.mode === 'turnaway' && s.t <= 0) { s.mode = 'away'; s.t = rnd(1.0, 2.9) * (1 - 0.35 * s.prog); s.fake = s.prog > 0.35 && Math.random() < 0.45 ? rnd(0.3, s.t - 0.2) : 0; }
+  else if (s.mode === 'away' && s.fake > 0 && s.t <= s.fake) { s.fake = 0; s.mode = 'fake'; s.dur = 0.5; s.t = s.dur; snd.servo(0.45); }
+  else if (s.mode === 'fake' && s.t <= 0) { s.mode = 'away'; s.t = rnd(0.5, 1.4); }
+  else if (s.mode === 'away' && s.t <= 0) { s.mode = 'turnback'; s.dur = clamp(0.62 - 0.38 * s.prog, 0.24, 0.62); s.t = s.dur; snd.servo(s.dur); }
+  else if (s.mode === 'turnback' && s.t <= 0) { s.mode = 'watch'; s.t = rnd(1.1, 2.4); }
+  let target;
+  if (s.mode === 'watch') target = 0;
+  else if (s.mode === 'turnaway') target = away * 1.65 * (1 - s.t / s.dur);
+  else if (s.mode === 'away') target = away * 1.65 + Math.sin(t * 0.0013) * 0.12;
+  else if (s.mode === 'fake') { const k = 1 - s.t / s.dur; target = away * (1.65 - 0.85 * Math.sin(k * Math.PI)); }
+  else target = away * 1.65 * (s.t / s.dur);
+  s.hy = target; h.rotation.y = s.hy; h.rotation.x = s.mode === 'away' ? 0.18 : 0.05;
+  const seen = Math.abs(s.hy) < 0.5;
+  // you
+  const moving = S.reach;
+  if (moving) s.prog = Math.min(1, s.prog + dt / REACH_TIME);
+  if (seen && moving) s.susp += dt / 0.28; else s.susp = Math.max(0, s.susp - dt * 0.35);
+  snd.setWatch(seen ? 1 : 0);
+  placeHand(s.prog, t);
+  const lab = $('#rec .l'); lab.textContent = seen ? '● REC — FREEZE' : 'LOOKING AWAY — MOVE'; lab.style.color = seen ? '#ff4545' : '#7cf2b5';
+  guard.head.userData.ledM.emissiveIntensity = seen ? (Math.sin(t * 0.012) > 0 ? 3 : 0.3) : 0;
+  $('#rec .bar i').style.width = (s.prog * 100).toFixed(1) + '%'; $('#rec .sus i').style.width = (Math.min(1, s.susp) * 100).toFixed(1) + '%';
+  // camera: seated, a little head movement with the mouse
+  const e = new THREE.Euler().setFromQuaternion(s.q1, 'YXZ'); camera.position.copy(s.eye); camera.rotation.set(e.x + s.lp, e.y + s.ly, 0, 'YXZ');
+  if (s.susp >= 1) return caughtStealing();
+  if (s.prog >= 1) return grabbed();
+}
+function grabbed() {
+  S.phase = 'grab'; S.money = true; disp('#rec', 'none'); snd.grab(); big('+ €20', 1200);
+  const note = S.bag.userData.note; S.hand.attach(note); note.position.set(0, 0.02, -0.07); note.rotation.set(-Math.PI / 2, 0, 0.3);
+  setTimeout(blackout, 1100);
+}
+function blackout() {
+  S.phase = 'dark'; snd.setScene('none'); snd.powerDown();
+  setLights('dark'); setTimeout(() => setLights('day'), 120); setTimeout(() => setLights('dark'), 260); setTimeout(() => setLights('day'), 330); setTimeout(() => setLights('dark'), 520);
+  setTimeout(() => { guard.o.visible = false; W.noPeople = true; }, 600);
+  setTimeout(() => { snd.click(); flash.intensity = 22; fill.intensity = 0.25; standUp(); big('RUN<small>it\'s 15 seconds behind you</small>', 2600); startChase(false); }, 2200);
+}
+function caughtStealing() {
+  S.phase = 'alarmIntro'; disp('#rec', 'none'); snd.stinger(); snd.setScene('alarm'); setLights('alarm'); W.noPeople = true;
+  big('YOU\'VE BEEN SEEN<small>get out of the building</small>', 2600);
+  guard.head.userData.housing.rotation.y = 0; guard.head.userData.irisM.emissiveIntensity = 3; guard.eye.intensity = 1.2;
+  guard.play('Punch_Cross', 0.15, true);
+  setTimeout(() => { standUp(); flash.intensity = 16; fill.intensity = 0.2; startChase(true); }, 900);
+}
+function standUp() {
+  const ps = S.pose; if (S.hand) { const h = S.hand; S.hand = null; setTimeout(() => scene.remove(h), 0); }
+  W.feet.copy(ps.at(0, -0.6)); W.yaw = ps.yaw; W.pitch = 0; W.hold = false; W.on = true; lastT = performance.now();
+  hud(true); disp('#stam', 'block');
+}
+
+// ---------------- chase ----------------
+function startChase(alarm) {
+  S.phase = 'chase'; S.alarm = alarm; S.chaseT = 0;
+  $('#tl .o').innerHTML = alarm ? 'He saw you. <b>Get out.</b>' : 'You have the €20. <b>Get out of the building.</b>';
+  if (!alarm) snd.setScene('horror');
+  const pn = nav.nearest(W.feet), fp = nav.field([pn]);
+  let start;
+  if (alarm) start = nav.nearest(guard.o.position);
+  else {                                                          // exactly HEAD_START seconds of running away, preferably not between you and the exit
+    const want = HEAD_START * CH_V0; let best = -1, bs = -1e9;
+    for (let i = 0; i < nav.n; i++) { if (nav.out[i] || !isFinite(fp[i])) continue; const dd = Math.abs(fp[i] - want); if (dd > 2.5) continue;
+      const sc = exitField[i] - dd * 3; if (sc > bs) { bs = sc; best = i; } }
+    start = best >= 0 ? best : nav.nearest(guard.o.position);
+  }
+  const c = S.chaser = {node: start, p: V3(nav.x[start], nav.y[start], nav.z[start]), v: alarm ? AL_V0 : CH_V0, field: fp, fT: 0, wait: alarm ? AL_WAIT : 0, stepT: 0, raspT: 2, yaw: 0};
+  guard.o.position.copy(c.p); guard.o.visible = true; guard.head.userData.housing.rotation.set(0, 0, 0);
+  guard.head.userData.irisM.emissiveIntensity = 3; guard.eye.intensity = 1.2;
+  if (!alarm) guard.play('Sprint_Loop', 0);
+}
+function updChase(dt, t) {
+  const c = S.chaser; S.chaseT += dt;
+  if (S.alarm) alarmPulse(t);
+  c.fT -= dt; if (c.fT <= 0) { c.fT = 0.3; c.field = nav.field([nav.nearest(W.feet)]); }
+  if (c.wait > 0) { c.wait -= dt; if (c.wait <= 0) guard.play('Sprint_Loop', 0.2); else return chaseFx(c, t); }
+  c.v = Math.min(CH_VMAX, c.v + CH_ACC * dt);
+  const toP = V3(W.feet.x - c.p.x, 0, W.feet.z - c.p.z), dP = toP.length(), dy = Math.abs(W.feet.y - c.p.y);
+  let tgt;
+  if (dP < 2.2 && dy < 0.6) tgt = W.feet.clone();
+  else {
+    const cn = nav.nearest(c.p); if (cn >= 0) c.node = cn;
+    const ids = nav.route(c.node, c.field, 5); let k = ids[ids.length - 1];
+    for (let j = ids.length - 1; j > 0; j--) { if (nav.line(c.node, ids[j])) { k = ids[j]; break; } k = ids[j]; }
+    tgt = V3(nav.x[k], nav.y[k], nav.z[k]);
+  }
+  const d = V3(tgt.x - c.p.x, 0, tgt.z - c.p.z), L = d.length();
+  if (L > 1e-3) { const stepL = Math.min(L, c.v * dt); c.p.addScaledVector(d.normalize(), stepL); c.yaw += wrapA(Math.atan2(d.x, d.z) - c.yaw) * Math.min(1, dt * 10); }
+  const nn = nav.nearest(c.p); if (nn >= 0) c.p.y += (nav.y[nn] - c.p.y) * Math.min(1, dt * 10);
+  guard.o.position.copy(c.p); guard.o.rotation.y = c.yaw; if (guard.cur) guard.cur.timeScale = c.v / 5.2;
+  c.stepT -= dt; if (c.stepT <= 0) { c.stepT = 1.9 / c.v; snd.stomp(V3(c.p.x, c.p.y + 0.1, c.p.z), 1); }
+  c.raspT -= dt; if (c.raspT <= 0) { c.raspT = rnd(1.8, 4); snd.rasp(V3(c.p.x, c.p.y + 1.7, c.p.z), 1); }
+  chaseFx(c, t);
+  if (dP < 0.95 && dy < 0.7) return beaten();
+}
+function chaseFx(c, t) {
+  const pd = c.field[c.node] ?? 40, secs = pd / Math.max(1, c.v);
+  const prox = clamp(1 - pd / 45, 0, 1); snd.setProximity(prox);
+  $('#vig').style.opacity = (0.15 + 0.75 * prox * prox).toFixed(2);
+  const nr = $('#near'); nr.style.display = 'block';
+  nr.textContent = c.wait > 0 ? `RUN - he moves in ${Math.ceil(c.wait)}` : isFinite(secs) ? `it is ${Math.max(0, secs).toFixed(0)} s behind you` : '';
+  nr.style.color = secs < 5 ? '#ff4040' : '#ff9fa0';
+  guard.eye.intensity = 0.9 + 0.4 * Math.sin(t * 0.02);
+}
+
+// ---------------- caught: first-person beating ----------------
+function beaten() {
+  S.phase = 'beaten'; W.on = false; W.hold = true; hud(false); disp('#stam', 'none'); disp('#near', 'none'); disp('#prompt', 'none');
+  snd.setScene('none'); snd.stinger();
+  const c = S.chaser, eye = camera.position.clone(), dir = V3(c.p.x - eye.x, 0, c.p.z - eye.z).normalize();
+  guard.o.position.copy(V3(eye.x, c.p.y, eye.z).addScaledVector(dir, 0.78)); guard.o.rotation.y = Math.atan2(-dir.x, -dir.z);
+  const yaw0 = Math.atan2(-dir.x, -dir.z), t0 = performance.now(), hits = [0.35, 1.0, 1.6, 2.55, 3.15], done = new Set();
+  let shake = 0, fallK = 0;
+  guard.play('Punch_Jab', 0.1, true);
+  S.anim = t => {
+    const k = (t - t0) / 1000;
+    for (const [i, h] of hits.entries()) if (k >= h && !done.has(i)) { done.add(i); snd.punch(1 - i * 0.08); shake = 1;
+      $('#vig').style.opacity = 1; canvas.style.filter = `blur(${1 + i}px) saturate(${1 - i * 0.15})`;
+      if (i < hits.length - 1) guard.play(i % 2 ? 'Punch_Jab' : 'Punch_Cross', 0.08, true); }
+    if (k > 1.95 && fallK === 0) { fallK = 0.0001; snd.fall(); }
+    if (fallK > 0) fallK = Math.min(1, fallK + 0.016 / 0.55);
+    shake *= 0.9;
+    const f = fallK * fallK * (3 - 2 * fallK);
+    camera.position.set(eye.x, eye.y - 1.25 * f, eye.z);
+    const lookUp = 0.12 + 0.75 * f;
+    camera.rotation.set(lookUp + (Math.random() - 0.5) * 0.12 * shake, yaw0 + (Math.random() - 0.5) * 0.18 * shake, 0.55 * f + (Math.random() - 0.5) * 0.1 * shake, 'YXZ');
+    $('#black').style.opacity = clamp((k - 2.6) / 1.6, 0, 1).toFixed(2);
+    if (k > 4.4) { S.anim = null; end('lose'); }
+  };
+}
+
+// ---------------- endings ----------------
+function end(kind) {
+  S.phase = 'end'; W.on = false; hud(false); disp('#stam', 'none'); disp('#near', 'none'); disp('#mute', 'none'); flash.intensity = 0;
+  if (document.pointerLockElement) document.exitPointerLock();
+  const tm = fmt(S.time), best = +(localStorage.getItem('fml_best') || 0);
+  let h, sub, col;
+  if (kind === 'win') { h = 'You made it.'; sub = '€20 secured. Your lashes are booked.<br><small>(The lash simulator is coming soon.)</small>'; col = '#ffd0e4'; snd.setScene('win');
+    if (!best || S.time < best) localStorage.setItem('fml_best', String(S.time)); }
+  else if (kind === 'survive') { h = 'You didn\'t win…'; sub = '…but you survived. No €20, no lashes. But you got out.'; col = '#e8e0d0'; snd.setScene('survive'); }
+  else { h = 'Caught.'; sub = 'The camera-head man got you. You lose.'; col = '#ff5d5d'; snd.setScene('lose'); }
+  $('#end h1').innerHTML = h; $('#end h1').style.color = col; $('#end .sub').innerHTML = sub;
+  const b2 = +(localStorage.getItem('fml_best') || 0);
+  $('#end .stats').innerHTML = `Time ${tm}${b2 ? ` · best escape with the money ${fmt(b2)}` : ''}`;
+  setTimeout(() => show('#end'), kind === 'lose' ? 200 : 600);
+}
+const fmt = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}.${Math.floor((s * 10) % 10)}`;
+
+// ---------------- directions (top right) ----------------
+function updDirections(field, label) {
+  const pn = nav.nearest(W.feet); if (pn < 0) return;
+  const ids = nav.route(pn, field, 40), dist = field[pn];
+  const pts = nav.smooth(ids, 4);
+  let k = pts[1] ?? pts[0];
+  if (pts[2] !== undefined && Math.hypot(nav.x[k] - W.feet.x, nav.z[k] - W.feet.z) < 1.6) k = pts[2];
+  const ahead = ids[Math.min(ids.length - 1, 12)], dy = nav.y[ahead] - nav.y[pn];
+  const ty = Math.atan2(-(nav.x[k] - W.feet.x), -(nav.z[k] - W.feet.z)), a = wrapA(ty - W.yaw);
+  let txt;
+  if (dist < 1.2) txt = label === 'exit' ? 'Keep going' : 'You\'re here';
+  else if (dy > 0.6) txt = 'Go up the stairs';
+  else if (dy < -0.6) txt = 'Go down the stairs';
+  else if (Math.abs(a) < 0.42) txt = 'Move forward';
+  else if (Math.abs(a) > 2.5) txt = 'Move backward';
+  else txt = a > 0 ? 'Turn left' : 'Turn right';
+  $('#dir .i').textContent = txt;
+  $('#dir .d').textContent = isFinite(dist) ? `${Math.round(dist)} m to go` : '';
+  $('#dir svg').style.transform = `rotate(${(-a * 180 / Math.PI).toFixed(0)}deg)`;
+  $('#dir .to').textContent = label === 'exit' ? 'EXIT · open ground outside' : `${S.bagCol[0]} BACKPACK · ${roomName(S.stage.room)} · ${floorName(nav.y[S.stage.node])}`;
+}
+
+// ---------------- main loop (called by the scene every frame) ----------------
+let lastT = performance.now();
+window.GAME_TICK = t => {
+  const dt = Math.min(0.1, (t - lastT) / 1000); lastT = t;
+  snd.listener(camera);
+  for (const g of [guard]) if (g.o.visible) g.mixer.update(dt);
+  if (S.anim) S.anim(t);
+  if (S.paused) return;
+  if (S.phase === 'mission' || S.phase === 'chase') {
+    S.time = (t - S.t0) / 1000; $('#tl .t').textContent = fmt(S.time);
+    // speed + stamina
+    const k = W.keys, mv = k.KeyW || k.KeyA || k.KeyS || k.KeyD || k.ArrowUp || k.ArrowDown, sprint = (k.ShiftLeft || k.ShiftRight) && mv && S.stam > 0.05;
+    S.stam = sprint ? Math.max(0, S.stam - dt) : Math.min(STAM, S.stam + REGEN * dt * (mv ? 1 : 1.6));
+    W.speed = sprint ? SPRINT : WALK;
+    $('#stam i').style.width = (S.stam / STAM * 100).toFixed(1) + '%'; disp('#stam', S.stam < STAM - 0.01 || S.phase === 'chase' ? 'block' : 'none');
+    // footsteps
+    const p = W.feet; if (S.lastFeet) { const d = Math.hypot(p.x - S.lastFeet.x, p.z - S.lastFeet.z); S.stepAcc += d; if (S.stepAcc > (sprint ? 1.25 : 0.85)) { S.stepAcc = 0; snd.footstep(sprint, S.phase === 'chase' ? 1.3 : 0.8); } }
+    S.lastFeet = p.clone();
+    if (sprint && S.stam < 0.5 && Math.random() < dt * 2) snd.breath(1);
+    S.dirT -= dt; if (S.dirT <= 0) { S.dirT = 0.2; updDirections(S.phase === 'mission' ? S.field : exitField, S.phase === 'mission' ? 'bag' : 'exit'); }
+  }
+  if (S.phase === 'mission') {
+    const d = Math.hypot(W.feet.x - S.pose.o.x, W.feet.z - S.pose.o.z), dy = Math.abs(W.feet.y - S.pose.o.y);
+    S.canSit = d < 1.9 && dy < 0.8; disp('#prompt', S.canSit ? 'block' : 'none');
+    if (S.canSit) $('#prompt').innerHTML = `Press <b>E</b> to sit down and take the €20`;
+    // the guard turns his head to follow you once you're in the room
+    const h = guard.head.userData.housing, gp = guard.o.position, ang = Math.atan2(W.feet.x - gp.x, W.feet.z - gp.z) - guard.yaw;
+    h.rotation.y += (clamp(wrapA(ang), -1.4, 1.4) * (d < 9 ? 1 : 0) - h.rotation.y) * Math.min(1, dt * 3);
+  }
+  if (S.phase === 'steal') updSteal(dt, t);
+  if (S.phase === 'chase') {
+    updChase(dt, t);
+    const pn = nav.nearest(W.feet); if (pn >= 0 && isExit[pn]) end(S.money ? 'win' : 'survive');
+  }
+  // flashlight follows the camera with a little lag (hand-held)
+  if (flash.intensity > 0) {
+    const fw = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
+    flash.position.copy(camera.position).add(V3(0, -0.18, 0)).addScaledVector(V3(-fw.z, 0, fw.x).normalize(), 0.18);
+    const tg = camera.position.clone().addScaledVector(fw, 10); flash.target.position.lerp(tg, Math.min(1, dt * 14)); flash.target.updateMatrixWorld();
+    fill.position.copy(camera.position);
+    flash.intensity = (S.alarm ? 16 : 22) * (0.96 + 0.04 * Math.sin(t * 0.03) * Math.sin(t * 0.0071));
+  }
+};
+
+// title backdrop: the building, slowly orbiting
+G.V.ext(); G.controls.autoRotate = true; G.controls.autoRotateSpeed = 0.35;
