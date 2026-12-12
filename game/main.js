@@ -247,7 +247,7 @@ function alarmPulse(t) {                                         // red emergenc
 // ---------------- run state ----------------
 const S = {phase: 'title', t0: 0, time: 0, money: false, stage: null, bag: null, bagCol: null, decoys: [], field: null, chaser: null,
   stepAcc: 0, dirT: 0, paused: false};
-window.FML = {S, nav, STAGES, EXITS, DOOR_GOALS, exitField, guard, setLights};          // console / test hook
+window.FML = {S, nav, STAGES, EXITS, DOOR_GOALS, exitField, guard, setLights, snd};          // console / test hook
 
 function stagePose(st) {                                        // world positions of the stage pieces
   const i = st.node, o = V3(nav.x[i], nav.y[i], nav.z[i]), f = st.f.clone(), r = V3(-f.z, 0, f.x);   // r = right of the seated player
@@ -278,7 +278,11 @@ const playBtn = $('#play');
 playBtn.onclick = () => { snd.init(); snd.setScene('title'); setupRun(); brief(); };
 $('#go').onclick = () => { show('#brief', false); countdown(); };
 $('#again').onclick = () => { snd.init(); snd.setScene('title'); show('#end', false); reset(); setupRun(); brief(); };
-$('#resume').onclick = () => { lockMouse(); };
+// Resume always resumes; the mouse lock is a bonus. (Chrome refuses a new lock for ~1 s after Esc, and some embedded
+// browsers never allow one: waiting for the lock left the game stuck on the pause screen.) Without the lock you look by dragging.
+function resumeGame() { if (!S.paused) return; S.paused = false; S.t0 += performance.now() - S.pausedAt; show('#pause', false);
+  if (S.phase !== 'steal') W.on = true; lastT = performance.now(); }
+$('#resume').onclick = () => { resumeGame(); lockMouse(); };
 async function studio() { const {openStudio} = await import('./lashes.js'); window.PAUSE3D = true; show('#end', false); const was = snd.muted; snd.setMuted(true);
   openStudio(() => { window.PAUSE3D = false; snd.setMuted(was); show('#end'); }); }
 $('#studioBtn').onclick = studio;
@@ -314,7 +318,7 @@ function hud(on) { for (const id of ['#tl', '#dir', '#xh']) disp(id, on ? 'block
 document.addEventListener('pointerlockchange', () => {
   const locked = document.pointerLockElement === canvas;
   if (!locked && ['mission', 'chase', 'steal', 'count'].includes(S.phase) && !S.paused) { S.paused = true; S.pausedAt = performance.now(); W.on = false; show('#pause'); }
-  if (locked && S.paused) { S.paused = false; S.t0 += performance.now() - S.pausedAt; show('#pause', false); if (S.phase !== 'steal') W.on = true; lastT = performance.now(); }
+  if (locked) resumeGame();
 });
 addEventListener('keydown', e => {
   if (e.code === 'KeyM') { snd.setMuted(!snd.muted); }
@@ -599,7 +603,6 @@ const path = (() => {
       }`});
   const mesh = new THREE.Mesh(geo, mat); mesh.frustumCulled = false; mesh.renderOrder = 5; scene.add(mesh);
   // floor height under a point, following the route's own floor (and the stair nosings)
-  let yCur = 0; const floorY = (x, z) => { const k = nav.at(Math.round(x / nav.cell), Math.round(z / nav.cell), yCur, 0.5); if (k >= 0) yCur = nav.y[k]; return yCur; };
   function set(ids, col, dist) {
     mat.uniforms.col.value.set(col); mat.uniforms.off.value = -(dist % 1000);
     const cp = nav.smooth(ids, 24); if (cp.length < 2) { geo.setDrawRange(0, 0); return; }
@@ -609,13 +612,14 @@ const path = (() => {
     if (L < 0.5) { geo.setDrawRange(0, 0); return; }
     const curve = new THREE.CatmullRomCurve3(pts, false, 'centripetal', 0.5);   // rounded corners
     const n = Math.min(MAXP, Math.max(2, Math.ceil(L / STEP_M) + 1)), sp = curve.getSpacedPoints(n - 1);
-    yCur = nav.y[cp[0]]; const ys = sp.map(p => floorY(p.x, p.z));
+    const ys = sp.map(p => p.y);                                   // heights come from the route itself (a grid lookup can grab the flight above)
     let u = 0;
     for (let i = 0; i < n; i++) {
-      let y = ys[i]; for (let k = Math.max(0, i - 2); k <= Math.min(n - 1, i + 2); k++) y = Math.max(y, ys[k]);   // ride the stair nosings
+      let y = ys[i]; for (let k = Math.max(0, i - 1); k <= Math.min(n - 1, i + 1); k++) y = Math.max(y, ys[k]);   // ride the stair nosings
       const a = sp[Math.max(0, i - 1)], b = sp[Math.min(n - 1, i + 1)]; let dx = b.x - a.x, dz = b.z - a.z; const dl = Math.hypot(dx, dz) || 1; dx /= dl; dz /= dl;
       if (i) u += Math.hypot(sp[i].x - sp[i - 1].x, sp[i].z - sp[i - 1].z);
-      const o = i * 6, nx = -dz * HALF, nz = dx * HALF, yy = y + 0.04;
+      const slope = Math.abs(ys[Math.min(n - 1, i + 2)] - ys[Math.max(0, i - 2)]);   // on a flight, lift it clear of the tread corners
+      const o = i * 6, nx = -dz * HALF, nz = dx * HALF, yy = y + 0.04 + Math.min(0.2, slope * 1.2);
       pos[o] = sp[i].x + nx; pos[o + 1] = yy; pos[o + 2] = sp[i].z + nz; pos[o + 3] = sp[i].x - nx; pos[o + 4] = yy; pos[o + 5] = sp[i].z - nz;
       uv[i * 4] = u; uv[i * 4 + 1] = 1; uv[i * 4 + 2] = u; uv[i * 4 + 3] = -1;
     }
