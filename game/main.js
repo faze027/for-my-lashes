@@ -1,7 +1,7 @@
 // FOR MY LASHES - a first-person heist + chase in the UBT Faculty of Architecture building (Lipjan).
 // Flow: title -> briefing + 3-2-1 -> find the backpack (directions top-right) -> sit down -> steal the €20 while the
-// camera-head guard isn't looking (red light / green light) -> lights cut, flashlight on, something starts 15 seconds
-// behind you -> get out of the building. Caught stealing: alarm, he chases you, you can only survive.
+// camera-head guard isn't looking (red light / green light) -> lights cut, flashlight on, 30 s head start, then he hunts
+// you -> get out of the building. Caught stealing: alarm, only 20 s head start, you can only survive.
 // Caught in the chase: you get beaten up (first person) and lose.
 
 while (!window.G3) await new Promise(r => setTimeout(r, 100));
@@ -244,7 +244,7 @@ function setupRun() {
   // keep people away from the stage
   for (const p of G.PPL) { const d = p.o.position.distanceTo(ps.o); p.hide = d < 5.5; }
   S.field = nav.field([st.node]);
-  S.money = false; S.stam = STAM; S.time = 0; S.chaser = null; S.steal = null;
+  S.money = false; S.stam = STAM; S.time = 0; S.chaser = null; S.steal = null; S.run = (S.run || 0) + 1; S.alarm = false;
 }
 
 // ---------------- flow ----------------
@@ -253,10 +253,10 @@ const playBtn = $('#play');
   playBtn.disabled = false; playBtn.textContent = 'Play'; })();
 playBtn.onclick = () => { snd.init(); snd.setScene('title'); setupRun(); brief(); };
 $('#go').onclick = () => { show('#brief', false); countdown(); };
-$('#again').onclick = () => { show('#end', false); reset(); setupRun(); brief(); };
+$('#again').onclick = () => { snd.init(); snd.setScene('title'); show('#end', false); reset(); setupRun(); brief(); };
 $('#resume').onclick = () => { lockMouse(); };
-async function studio() { const {openStudio} = await import('./lashes.js'); window.PAUSE3D = true; show('#end', false); snd.setMuted(true);
-  openStudio(() => { window.PAUSE3D = false; snd.setMuted(false); show('#end'); }); }
+async function studio() { const {openStudio} = await import('./lashes.js'); window.PAUSE3D = true; show('#end', false); const was = snd.muted; snd.setMuted(true);
+  openStudio(() => { window.PAUSE3D = false; snd.setMuted(was); show('#end'); }); }
 $('#studioBtn').onclick = studio;
 if (location.search.includes('lashes')) { show('#title', false); show('#end', true); $('#end h1').textContent = 'Lash Studio'; $('#end .sub').textContent = ''; $('#studioBtn').style.display = 'inline-block'; }
 $('#howgo').onclick = () => { if (S.phase !== 'howto') return; show('#howto', false); lockMouse(); S.phase = 'steal'; S.steal.light = null; disp('#rec', 'block'); disp('#tlight', 'flex'); big('Wait for GREEN', 1300); };
@@ -289,8 +289,8 @@ function hud(on) { for (const id of ['#tl', '#dir', '#xh']) disp(id, on ? 'block
 // pointer lock = playing; losing it pauses
 document.addEventListener('pointerlockchange', () => {
   const locked = document.pointerLockElement === canvas;
-  if (!locked && ['mission', 'chase', 'steal', 'count'].includes(S.phase)) { S.paused = true; W.on = false; show('#pause'); }
-  if (locked && S.paused) { S.paused = false; show('#pause', false); if (S.phase !== 'steal') W.on = true; lastT = performance.now(); }
+  if (!locked && ['mission', 'chase', 'steal', 'count'].includes(S.phase) && !S.paused) { S.paused = true; S.pausedAt = performance.now(); W.on = false; show('#pause'); }
+  if (locked && S.paused) { S.paused = false; S.t0 += performance.now() - S.pausedAt; show('#pause', false); if (S.phase !== 'steal') W.on = true; lastT = performance.now(); }
 });
 addEventListener('keydown', e => {
   if (e.code === 'KeyM') { snd.setMuted(!snd.muted); }
@@ -460,7 +460,7 @@ function jumpscares(dt, t) {
   S.scareT -= dt; if (S.scareT > 0 || S.apparition) return;
   S.scareT = rnd(7, 12);
   const c = S.chaser, kinds = ['flicker', 'slam', 'whisper'];
-  if (c.wait > 2.5 || !c.hunting) kinds.push('apparition', 'apparition');
+  if (!c.hunting && c.wait > 2.5) kinds.push('apparition', 'apparition');   // 0.65 s long: always over before he's released
   const k = pick(kinds);
   if (k === 'flicker') { S.flickUntil = t + rnd(500, 1100); snd.noise(snd.t, 0.3, 0.25, snd.sfx, {type: 'bandpass', f: 4000, q: 2}); }
   if (k === 'slam') { const fw = V3(0, 0, -1).applyQuaternion(camera.quaternion), side = V3(-fw.z, 0, fw.x).multiplyScalar(pick([-1, 1]) * rnd(3, 6));
@@ -479,8 +479,10 @@ function apparition(t) {
     guard.o.position.set(nav.x[k], nav.y[k], nav.z[k]); guard.o.rotation.y = Math.atan2(-fw.x, -fw.z); guard.o.visible = true;
     guard.head.userData.housing.rotation.set(0, 0, 0); guard.eye.intensity = 2.5; guard.play('Idle_Loop', 0);
     snd.stinger(); shake(0.8); S.flickUntil = t + 650; S.apparition = true;
-    setTimeout(() => { guard.o.visible = was.vis; guard.o.position.copy(was.p); guard.o.rotation.y = was.r; S.apparition = false;
-      if (S.chaser && S.chaser.hunting) guard.play('Sprint_Loop', 0); else if (S.alarm) guard.play('Idle_Loop', 0); }, 650);
+    const run = S.run;
+    setTimeout(() => { S.apparition = false; if (S.run !== run || S.phase !== 'chase') return;   // a new run or the end: leave him alone
+      if (S.chaser && S.chaser.hunting) { guard.o.visible = true; guard.play('Sprint_Loop', 0); return; }   // released meanwhile: he stays
+      guard.o.visible = was.vis; guard.o.position.copy(was.p); guard.o.rotation.y = was.r; if (S.alarm) guard.play('Idle_Loop', 0); }, 650);
     return;
   }
 }
@@ -575,7 +577,7 @@ function updDirections(field, label) {
 // ---------------- main loop (called by the scene every frame) ----------------
 let lastT = performance.now();
 window.GAME_TICK = t => {
-  const dt = Math.min(0.1, (t - lastT) / 1000); lastT = t;
+  const dt = clamp((t - lastT) / 1000, 0, 0.1); lastT = Math.max(lastT, t);
   snd.listener(camera);
   for (const g of [guard]) if (g.o.visible) g.mixer.update(dt);
   if (S.anim) S.anim(t);

@@ -66,7 +66,9 @@ export function openStudio(onClose) {
   for (const [id, k] of [['bot', 'bottom'], ['lin', 'liner'], ['gli', 'glitter']]) $('#' + id).onclick = e => { st[k] = !st[k]; e.target.classList.toggle('on', st[k]); };
 
   let stream = null, video = null, fl = null, raf = 0, alive = true, lastT = -1, faces = null;
-  const close = () => { alive = false; cancelAnimationFrame(raf); if (stream) stream.getTracks().forEach(t => t.stop()); root.remove(); onClose && onClose(); };
+  const stop = st => st && st.getTracks().forEach(t => t.stop());
+  const close = () => { if (!alive) return; alive = false; cancelAnimationFrame(raf); stop(stream); if (fl) { try { fl.close(); } catch (_) {} fl = null; }
+    root.remove(); onClose && onClose(); };
   $('.done').onclick = close;
   $('.snap').onclick = () => { cv.toBlob(b => { const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = 'for-my-lashes.png'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); }, 'image/png'); };
 
@@ -74,15 +76,19 @@ export function openStudio(onClose) {
     try {
       stream = await navigator.mediaDevices.getUserMedia({video: {width: {ideal: 1280}, height: {ideal: 720}, facingMode: 'user'}, audio: false});
     } catch (e) { msg.innerHTML = 'No camera - the Lash Studio needs your webcam.<br><small>Allow camera access for this site and try again.</small>'; return; }
+    if (!alive) { stop(stream); return; }                 // closed while the browser was still asking: switch the camera straight off
     video = document.createElement('video'); video.srcObject = stream; video.muted = true; video.playsInline = true; await video.play();
     cv.width = video.videoWidth; cv.height = video.videoHeight;
     msg.innerHTML = 'Loading face tracking…';
     try {
       const {FilesetResolver, FaceLandmarker} = await import(/* @vite-ignore */ MP + '/vision_bundle.mjs');
       const vision = await FilesetResolver.forVisionTasks(MP + '/wasm');
-      fl = await FaceLandmarker.createFromOptions(vision, {baseOptions: {modelAssetPath: MODEL, delegate: 'GPU'}, runningMode: 'VIDEO', numFaces: 1});
+      const f = await FaceLandmarker.createFromOptions(vision, {baseOptions: {modelAssetPath: MODEL, delegate: 'GPU'}, runningMode: 'VIDEO', numFaces: 1});
+      if (!alive) { f.close(); return; }                 // closed while the tracker was loading
+      fl = f;
       msg.style.display = 'none';
     } catch (e) { console.error(e); msg.innerHTML = 'Face tracking could not load (are you offline?).'; }
+    if (!alive) return;
     const loop = () => { if (!alive) return; raf = requestAnimationFrame(loop);
       if (fl && video.readyState >= 2 && video.currentTime !== lastT) { lastT = video.currentTime; const r = fl.detectForVideo(video, performance.now()); faces = r.faceLandmarks; }
       if (window.LASH_FAKE) faces = window.LASH_FAKE;   // test hook: synthetic landmarks
