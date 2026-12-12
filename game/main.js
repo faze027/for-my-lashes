@@ -23,7 +23,9 @@ const wrapA = a => { while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI) 
 const RUN = 5.5;                                                   // m/s: you always run (no sprint key, no stamina)
 W.arrowStrafe = true;                                              // arrow keys move like W A S D
 const CH_V0 = 4.0, CH_ACC = 0.025, CH_VMAX = 5.0;                // chaser: 4.0 m/s rising slowly to 5.0 - still slower than you (5.5)
-const HEAD_MONEY = 30, HEAD_CAUGHT = 20;                         // head start before the chase: with the €20 / caught stealing
+// head start before the chase, in seconds: [with the €20, caught stealing]. Easy is the original game.
+const DIFF = {easy: {name: 'Easy', t: [30, 20]}, medium: {name: 'Medium', t: [20, 13]}, hard: {name: 'Hard', t: [12, 8]}};
+let HEAD_MONEY = 30, HEAD_CAUGHT = 20, DIFF_K = 'easy';
 const SPAWN_MIN = 24;                                            // when the money head start ends he appears at least this far behind you (walking distance)
 const REACH_TIME = 4.2;                                          // seconds of holding to reach the bag
 const BAGS = [['PINK', '#e0388f'], ['RED', '#c62828'], ['YELLOW', '#f2c230'], ['GREEN', '#2e9d58'], ['PURPLE', '#6a3fb5'], ['ORANGE', '#ef7a1a'], ['TEAL', '#13a3a8']];
@@ -58,6 +60,8 @@ document.head.insertAdjacentHTML('beforeend', `<link rel="preconnect" href="http
 #brief{background:rgba(4,2,5,.72)}
 .card{max-width:520px;padding:34px 38px;border-radius:18px;background:rgba(18,10,16,.92);border:1px solid rgba(255,120,180,.25);box-shadow:0 30px 80px rgba(0,0,0,.6);text-align:left}
 .card h2{margin:0 0 6px;font:900 italic 34px 'Playfair Display',Georgia,serif;color:#ffd0e4}.card p{margin:12px 0;line-height:1.6;color:#eadde4;font-size:15.5px}
+.dcard{text-align:center}.drow{display:flex;flex-direction:column;gap:14px;align-items:center;margin-top:18px}
+.drow .btnp{min-width:300px;margin-top:0}.drow .btnp small{display:block;font:600 12px system-ui,sans-serif;letter-spacing:.02em;opacity:.8;margin-top:4px;text-transform:none}
 .card .bag{display:inline-block;padding:1px 10px;border-radius:6px;font-weight:800;color:#111}
 .card small{color:#b9a9b3}
 #big{position:absolute;left:0;right:0;top:38%;text-align:center;font:900 italic clamp(40px,7vw,96px) 'Playfair Display',Georgia,serif;text-shadow:0 8px 40px rgba(0,0,0,.7);opacity:0;transition:opacity .25s}
@@ -121,6 +125,10 @@ ui.innerHTML = `
   <button class="gtog" id="gtog">Floor guide: <b>ON</b></button>
   <div class="keys"><span><b>W A S D</b> / <b>Arrows</b>move</span><span><b>Mouse</b>look</span><span><b>E</b>sit / interact</span><span><b>Space</b> / <b>Click</b>reach</span><span><b>M</b>music</span><span><b>G</b>floor guide</span></div>
 </div>
+<div class="scr" id="diff"><div class="card dcard"><h2>Difficulty</h2><p>How long a head start do you get before he comes after you?</p>
+  <div class="drow"><button class="btnp" data-d="easy">Easy<small>30 s with the money · 20 s if caught</small></button>
+  <button class="btnp" data-d="medium">Medium<small>20 s with the money · 13 s if caught</small></button>
+  <button class="btnp" data-d="hard">Hard<small>12 s with the money · 8 s if caught</small></button></div></div></div>
 <div class="scr" id="brief"><div class="card"><h2>The job</h2><div id="briefTxt"></div><button class="btnp" id="go">I'm ready</button></div></div>
 <div class="scr" id="howto"><div class="card"><h2>How to steal the €20</h2>
   <div class="rule"><div class="lmp" style="background:#2fe07a;box-shadow:0 0 14px #2fe07a"></div><p><b>GREEN - he's looking away.</b> Hold <b>Space</b> (or the mouse button) and your hand slides toward the bag.</p></div>
@@ -321,7 +329,9 @@ const playBtn = $('#play');
   await new Promise(r => setTimeout(r, 30)); try { G.WT.prebuild?.(); } catch (e) { console.warn(e); }   // walls for the collision, built once
   try { for (const m of ['dark', 'alarm', 'day']) { setLights(m); await G.renderer.compileAsync(scene, camera); } } catch (_) { setLights('day'); }
   playBtn.disabled = false; playBtn.textContent = 'Play'; })();
-playBtn.onclick = () => { snd.init(); snd.setScene('title'); setupRun(); brief(); };
+playBtn.onclick = () => { snd.init(); snd.setScene('title'); show('#title', false); show('#diff'); };
+for (const b of document.querySelectorAll('#diff [data-d]')) b.onclick = () => {
+  DIFF_K = b.dataset.d; [HEAD_MONEY, HEAD_CAUGHT] = DIFF[DIFF_K].t; snd.click?.(); show('#diff', false); setupRun(); brief(); };
 $('#go').onclick = () => { show('#brief', false); countdown(); };
 $('#again').onclick = () => { snd.init(); snd.setScene('title'); show('#end', false); reset(); setupRun(); brief(); };
 // Resume always resumes; the mouse lock is a bonus. (Chrome refuses a new lock for ~1 s after Esc, and some embedded
@@ -340,7 +350,8 @@ function brief() {
   const st = S.stage, y = nav.y[st.node], col = S.bagCol;
   $('#briefTxt').innerHTML = `<p>There's a <span class="bag" style="background:${col[1]}">${col[0]}</span> backpack in <b>${roomName(st.room)}</b> (${floorName(y)}). €20 is sticking out of the front pocket.</p>
     <p>It's guarded. When you get there, <b>sit down</b> and reach for it <b>only while he's looking away</b>. If he sees your hand move, the alarm goes off.</p>
-    <p>Follow the directions in the top right. Once you have the money, <b>get out of the building</b>.</p><p><small>Tip: you always run. Don't stop moving once he's after you.</small></p>`;
+    <p>Follow the directions in the top right. Once you have the money, <b>get out of the building</b>.</p>
+    <p><b>${DIFF[DIFF_K].name}:</b> ${HEAD_MONEY} s head start with the money, ${HEAD_CAUGHT} s if he catches you stealing.</p><p><small>Tip: you always run. Don't stop moving once he's after you.</small></p>`;
 }
 function countdown() {
   lockMouse();
@@ -461,7 +472,7 @@ function standUp() {
 }
 
 // ---------------- chase ----------------
-// A head start first (30 s with the money, 20 s if you were caught), shown as a countdown, with jumpscares. Then he
+// A head start first (by difficulty: 30/20 s easy, 20/13 medium, 12/8 hard), shown as a countdown, with jumpscares. Then he
 // hunts you along the walk graph. He's slower than your sprint: running away works, standing still doesn't.
 function startChase(alarm) {
   S.phase = 'chase'; S.alarm = alarm; S.chaseT = 0; S.scareT = rnd(5, 8);
