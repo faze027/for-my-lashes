@@ -180,6 +180,12 @@ export class Sound {
   go() { const t = this.t; this.osc('square', 1320, t, 0.35, 0.1, this.sfx, {cut: 3000}); this.osc('square', 660, t, 0.35, 0.08, this.sfx, {cut: 2000}); }
   breath(v = 1) { this.noise(this.t, 0.7, 0.05 * v, this.sfx, {type: 'bandpass', f: 900, q: 0.6, a: 0.25}); }
 
+  slam(pos) { if (!this.ctx) return; const pn = this.at(pos), t = this.t;            // a door slamming somewhere close
+    this.osc('sine', 55, t, 0.5, 1.2, pn, {glide: 30}); this.noise(t, 0.25, 0.9, pn, {type: 'lowpass', f: 1800, verb: 0.8}); }
+  whisper() { if (!this.ctx) return; const t = this.t;                                 // breathy, panned, close to your ear
+    const p = this.ctx.createStereoPanner(); p.pan.value = Math.random() < 0.5 ? -0.9 : 0.9; p.connect(this.sfx);
+    for (let i = 0; i < 4; i++) this.noise(t + i * 0.22, 0.25, 0.09, p, {type: 'bandpass', f: 2200 + Math.random() * 1800, q: 5, a: 0.08}); }
+
   // the chaser: footsteps and a radio-static rasp placed in 3D around the listener
   listener(cam) { if (!this.ctx) return; const L = this.ctx.listener, p = cam.position, f = cam.getWorldDirection(this._v || (this._v = cam.position.clone()));
     if (L.positionX) { L.positionX.value = p.x; L.positionY.value = p.y; L.positionZ.value = p.z; L.forwardX.value = f.x; L.forwardY.value = f.y; L.forwardZ.value = f.z; L.upX.value = 0; L.upY.value = 1; L.upZ.value = 0; }
