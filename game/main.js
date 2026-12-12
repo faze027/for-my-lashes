@@ -526,7 +526,7 @@ function beaten() {
     const lookUp = 0.12 + 0.75 * f;
     camera.rotation.set(lookUp + (Math.random() - 0.5) * 0.12 * shake, yaw0 + (Math.random() - 0.5) * 0.18 * shake, 0.55 * f + (Math.random() - 0.5) * 0.1 * shake, 'YXZ');
     $('#black').style.opacity = clamp((k - 2.6) / 1.6, 0, 1).toFixed(2);
-    if (k > 4.4) { S.anim = null; end(S.money ? 'expelled' : 'lose'); }   // caught with the note: you keep it
+    if (k > 4.4) { S.anim = null; end('expelled'); }   // caught: expelled, but you still get the €20 and your lashes
   };
 }
 
@@ -540,7 +540,7 @@ function end(kind) {
   if (kind === 'win') { h = 'You made it.'; sub = '€20 secured. Time to do your lashes: turn on your camera and design them.'; col = '#ffd0e4'; snd.setScene('win');
     if (!best || S.time < best) localStorage.setItem('fml_best', String(S.time)); }
   else if (kind === 'expelled') { h = 'Caught… and expelled.'; col = '#ffb3cf'; snd.setScene('win');
-    sub = 'The camera-head man caught you, and the Faculty has expelled you from uni.<br>But you kept the €20, so at least you got your lashes done.'; }
+    sub = 'The camera-head man caught you, and the Faculty has expelled you from uni.<br>But you still got the €20, so at least you got your lashes done.'; }
   else if (kind === 'survive') { h = 'You didn\'t win…'; sub = '…but you survived. No €20, no lashes. But you got out.'; col = '#e8e0d0'; snd.setScene('survive'); }
   else { h = 'Caught.'; sub = 'The camera-head man got you. You lose.'; col = '#ff5d5d'; snd.setScene('lose'); }
   $('#end h1').innerHTML = h; $('#end h1').style.color = col; $('#end .sub').innerHTML = sub;
