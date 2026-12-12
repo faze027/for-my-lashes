@@ -3,7 +3,7 @@
 // (up to absurdly long), curl, thickness and fullness, add bottom lashes, take a photo.
 // Face tracking: MediaPipe Face Landmarker (Apache 2.0), runs entirely in your browser - nothing is uploaded.
 
-const MP = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
+const MP = new URL('../vendor/mediapipe', import.meta.url).href;   // MediaPipe Tasks Vision 0.10.17 (Apache-2.0), served from this repo: no CDN to block
 const MODEL = 'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task';
 // eyelid landmarks, outer corner -> inner corner (subject's left eye, then right eye)
 const EYES = [
@@ -81,7 +81,7 @@ export function openStudio(onClose) {
     cv.width = video.videoWidth; cv.height = video.videoHeight;
     msg.innerHTML = 'Loading face tracking…';
     try {
-      const {FilesetResolver, FaceLandmarker} = await import(/* @vite-ignore */ MP + '/vision_bundle.mjs');
+      const {FilesetResolver, FaceLandmarker} = await import(/* @vite-ignore */ MP + '/vision_bundle.js');
       const vision = await FilesetResolver.forVisionTasks(MP + '/wasm');
       const f = await FaceLandmarker.createFromOptions(vision, {baseOptions: {modelAssetPath: MODEL, delegate: 'GPU'}, runningMode: 'VIDEO', numFaces: 1});
       if (!alive) { f.close(); return; }                 // closed while the tracker was loading

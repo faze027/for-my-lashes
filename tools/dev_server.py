@@ -12,6 +12,7 @@ ALLOWED = re.compile(r"^[A-Za-z0-9_.-]+\.json$")
 
 
 class H(http.server.SimpleHTTPRequestHandler):
+    extensions_map = {**http.server.SimpleHTTPRequestHandler.extensions_map, ".js": "text/javascript", ".mjs": "text/javascript", ".wasm": "application/wasm"}   # Windows can map these wrong
     def __init__(self, *a, **k):
         super().__init__(*a, directory=ROOT, **k)
 

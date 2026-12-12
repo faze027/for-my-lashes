@@ -11,8 +11,8 @@ Everything in this game is free to use. Nothing was bought.
 | Your hand (`assets/hand.glb`) | cut from the Quaternius [Universal Base Characters](https://quaternius.itch.io/universal-base-characters) male body (light skin), finger bones kept (`tools/make_hand.py`) | CC0 |
 | CCTV camera head, €20 note, desk, chair, sleeve | made in code (`game/props.js`) | this repo |
 | Music and sound effects | synthesised live in the browser (`game/audio.js`), no audio files | this repo |
-| 3D engine | [three.js](https://threejs.org) r187 | MIT |
-| Face tracking (Lash Studio) | [MediaPipe Tasks Vision](https://github.com/google-ai-edge/mediapipe) 0.10.14 + Face Landmarker model, loaded from jsDelivr / Google storage, runs on-device | Apache 2.0 |
+| 3D engine | [three.js](https://threejs.org) r187, copied into `vendor/three/` (with its LICENSE) by `tools/vendor_three.py` | MIT |
+| Face tracking (Lash Studio) | [MediaPipe Tasks Vision](https://github.com/google-ai-edge/mediapipe) 0.10.17 in `vendor/mediapipe/`, plus the Face Landmarker model loaded from Google storage; runs on-device | Apache 2.0 |
 | Fonts | Playfair Display, Inter (Google Fonts) | SIL Open Font Licence |
 
 The €20 note is a simplified drawing, not a reproduction of the real banknote.

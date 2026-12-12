@@ -122,7 +122,7 @@ ui.innerHTML = `
   <button class="btnp" id="howgo">Got it</button></div></div>
 <div class="scr" id="pause"><h2>Paused</h2><button class="btnp" id="resume">Resume</button><br><button class="gtog" id="gtog2">Floor guide: <b>ON</b></button></div>
 <div class="scr" id="end"><div class="card"><h1></h1><div class="sub"></div><div class="stats"></div><button class="btnp" id="studioBtn" style="display:none">Open the Lash Studio</button><br><button class="btnp" id="again">Play again</button></div></div>`;
-document.body.appendChild(ui);
+document.body.appendChild(ui); document.getElementById('fmlboot')?.remove();   // the game title takes over from the plain loading screen
 const $ = s => ui.querySelector(s);
 const show = (id, on = true) => $(id).classList.toggle('on', on);
 const disp = (id, v) => { $(id).style.display = v; };
