@@ -52,7 +52,7 @@
     <div class="head"><small>Type the text in the image</small><strong>to continue</strong><small>Letters are not case-sensitive</small></div>
     <canvas width="600" height="180"></canvas>
     <input type="text" autocomplete="off" spellcheck="false" aria-label="Text in the image" placeholder="Type the text">
-    <div class="again"><div>Now say it again. Type <b>I hate art</b> to continue</div>
+    <div class="again"><div>Now say it like you mean it, <b>I hate art</b>, to continue</div>
       <input type="text" autocomplete="off" spellcheck="false" aria-label="Type I hate art" placeholder="Type it again"></div>
     <div class="err"></div>
     <div class="foot">
